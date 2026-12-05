@@ -1,0 +1,62 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+//! `method-storyteller info --json`: one JSON object with the pages, the scenes and the
+//! characters, the same counts the text output prints.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde_json::Value;
+
+const BIN: &str = env!("CARGO_BIN_EXE_method-storyteller");
+
+fn fixture() -> String {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/lighthouse.fountain").display().to_string()
+}
+
+fn run_info(args: &[&str]) -> String {
+    let output = Command::new(BIN).arg("info").args(args).output().expect("binary runs");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn info_json_has_pages_scenes_and_characters() {
+    let fixture = fixture();
+    let text = run_info(&[&fixture, "--json"]);
+    assert_eq!(text.lines().count(), 1, "one object on one line");
+    let info: Value = serde_json::from_str(&text).unwrap();
+    let object = info.as_object().unwrap();
+    assert_eq!(object.keys().collect::<Vec<_>>(), ["characters", "pages", "scenes"]);
+
+    let pages = info["pages"].as_u64().unwrap();
+    assert!(pages >= 1);
+    let scenes = info["scenes"].as_array().unwrap();
+    assert!(!scenes.is_empty());
+    for scene in scenes {
+        assert!(scene["number"].is_null() || scene["number"].is_string(), "{scene}");
+        assert!(scene["heading"].as_str().is_some_and(|h| !h.is_empty()), "{scene}");
+        let page = scene["page"].as_u64().unwrap();
+        assert!((1..=pages).contains(&page), "{scene}");
+    }
+    let characters = info["characters"].as_array().unwrap();
+    assert!(!characters.is_empty());
+    let speeches: Vec<u64> = characters.iter().map(|c| c["speeches"].as_u64().unwrap()).collect();
+    assert!(speeches.windows(2).all(|w| w[0] >= w[1]), "most speeches first: {speeches:?}");
+
+    // The same numbers as the text output.
+    let plain = run_info(&[&fixture]);
+    assert!(plain.contains(&format!("{pages} pages, {} scenes", scenes.len())), "{plain}");
+    for character in characters {
+        let name = character["name"].as_str().unwrap();
+        let count = character["speeches"].as_u64().unwrap();
+        assert!(plain.lines().any(|l| l.trim_start().starts_with(name) && l.contains(&format!(" {count} speech"))), "{name} {count} in {plain}");
+    }
+}
+
+#[test]
+fn info_without_the_flag_is_text() {
+    let plain = run_info(&[&fixture()]);
+    assert!(serde_json::from_str::<Value>(&plain).is_err());
+    assert!(plain.contains(" pages, "));
+}

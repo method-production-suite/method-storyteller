@@ -36,6 +36,7 @@ fn alias_matches_primary_on_stdout_and_notes_rename_on_stderr() {
     assert_same(&["--version"]);
     assert_same(&["commands"]);
     assert_same(&["info", &fixture]);
+    assert_same(&["info", &fixture, "--json"]);
     assert_same(&["paginate", &fixture, "--text"]);
     assert_same(&["no-such-command"]);
 }

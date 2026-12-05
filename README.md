@@ -86,7 +86,12 @@ The command line tool `method-storyteller` converts, paginates and exports witho
 cargo run -p storyteller-cli -- pdf script.fountain script.pdf
 cargo run -p storyteller-cli -- convert script.fdx script.fountain
 cargo run -p storyteller-cli -- paginate script.fountain --text
+cargo run -p storyteller-cli -- info script.fountain --json
 ```
+
+`info --json` prints one JSON object for other tools to read:
+`{"pages": N, "scenes": [{"number", "heading", "page"}], "characters": [{"name", "speeches"}]}`,
+the characters with the most speeches first.
 
 The CLI used to be called `mst`. That name still works as an alias (it prints a one-line note on
 stderr) and will be removed in a future release.
