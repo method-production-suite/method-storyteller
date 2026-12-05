@@ -7,3 +7,4 @@
 #   then who approved it, when, and "release vX.Y.Z"; the release workflow honours it for that
 #   tag only (--tag), and a rehearsal for the version it rehearses.
 # Remove a line once the version is 14 days old.
+pin-project-lite 0.2.19   # age-out, 0.2.17 and every version before 0.2.19 are yanked; 14 days old on 2026-12-16
