@@ -24,6 +24,9 @@ Writers trust this app with their work; a crash can lose it.
 
 ## 1. Clean-room and licences
 
+[CLEAN-ROOM.md](CLEAN-ROOM.md) has the full rules: the sources allowed, the never list and the
+habits. In short:
+
 - Never read, disassemble or copy anything from Final Draft (binaries, templates, sample files
   shipped with it). FDX support comes from the public structure of the format and files we
   write ourselves.

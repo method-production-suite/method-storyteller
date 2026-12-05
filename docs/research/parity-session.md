@@ -112,5 +112,7 @@ with a line between them), give the scene a title and a colour. Save FDX as `sum
 
 ## Afterwards
 
-Each answer becomes a test with the returned file as its golden copy; the differences found are
+Before the returned files go into the repository, each is checked for personal fields (an
+author, licence holder, registration or serial number, user or machine name, a file path) and
+any found are removed ([CLEAN-ROOM.md](../../CLEAN-ROOM.md)). Each answer becomes a test with the returned file as its golden copy; the differences found are
 fixed before V1.0 (ROADMAP, M7).
