@@ -103,7 +103,7 @@ impl FileError {
             },
             FileError::Format(error) => match error {
                 CoreError::TooLarge | CoreError::TooManyElements => FileProblem::TooLarge,
-                CoreError::NotUtf8 | CoreError::NotFdx(_) | CoreError::NotOsf(_) | CoreError::Xml(_) => FileProblem::NotAScript,
+                CoreError::NotUtf8 | CoreError::NotFdx(_) | CoreError::NotOsf(_) | CoreError::Xml(_) | CoreError::NotRtf => FileProblem::NotAScript,
             },
             FileError::Archive(_) => FileProblem::NotAScript,
             FileError::CannotOpenPdf => FileProblem::Pdf,
@@ -120,12 +120,10 @@ pub fn open(path: &Path) -> Result<(Script, FileFormat), FileError> {
     // Read one byte past the limit so oversize files are refused rather than truncated.
     file.take(MAX_INPUT_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(read_error)?;
     if has_extension(path, &["rtf"]) {
-        return import::from_rtf(&bytes)
-            .map(|script| (script, FileFormat::Fountain))
-            .ok_or_else(|| FileError::Archive("the RTF file could not be read".into()));
+        return Ok((import::from_rtf(&bytes)?, FileFormat::Fountain));
     }
     if has_extension(path, &["md", "markdown"]) {
-        return Ok((import::from_markdown(decode_text(&bytes)?), FileFormat::Fountain));
+        return Ok((import::from_markdown(decode_text(&bytes)?)?, FileFormat::Fountain));
     }
     if container::is_zip(&bytes) && is_import(path) {
         let document = container::read_text_bundle(&bytes).map_err(FileError::Archive)?;

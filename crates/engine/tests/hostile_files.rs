@@ -146,3 +146,20 @@ fn damaged_files_of_every_kind_open_or_say_why() {
     }
     assert!(started.elapsed() < Duration::from_secs(60), "damaged files open quickly: {:?}", started.elapsed());
 }
+
+#[test]
+fn oversize_imports_are_refused_not_cut_short() {
+    let dir = tempfile::tempdir().unwrap();
+    let limit = storyteller_core::MAX_INPUT_BYTES;
+    let mut rtf = rtf_of("INT. HUT - DAY\n\nNORA\nIt held.\n");
+    rtf.pop();
+    rtf.resize(limit + 10, b'a');
+    rtf.push(b'}');
+    let md = "word ".repeat(limit / 5 + 10).into_bytes();
+    for (extension, bytes) in [("rtf", rtf), ("md", md)] {
+        let path = dir.path().join(format!("big.{extension}"));
+        std::fs::write(&path, &bytes).unwrap();
+        let error = files::open(&path).err().unwrap_or_else(|| panic!("an oversize .{extension} is refused"));
+        assert_eq!(error.problem(), files::FileProblem::TooLarge, ".{extension}: {error}");
+    }
+}

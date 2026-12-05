@@ -378,8 +378,9 @@ and OSF stay ours. In order:
 - **Page view** [have] S. A paragraph or speech the page breaks inside continues on the next
   sheet at the line the page starts with, with the page's (MORE) and continued cue drawn faint;
   draft view shows a page-break mark between those lines.
-- **Imports** [partial] S each. `.highland`, RTF and Markdown [have]; Word waits (item 15). PDF waits on Method Reader's crates being
-  relicensed. `.celtx` waits on a saved file to read, since there is no public description of it.
+- **Imports** [partial] S each. `.highland`, RTF and Markdown [have]; Word waits (item 15). PDF
+  waits on Method Reader's PDF-to-script code moving into method-libs (MOrg with Method Reader).
+  `.celtx` waits on a saved file to read, since there is no public description of it.
 - **Stored autocomplete lists** [have] M. Lists kept in the document, learned on save, editable;
   the extension-on-Tab option.
 - **Scene CONTINUED** [missing] S. Off by default. Waits on one exported PDF with it on (above):

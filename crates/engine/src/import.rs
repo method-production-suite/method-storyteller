@@ -8,8 +8,12 @@
 //! upper-case name followed by more text in the same block is a cue, the text under it is
 //! dialogue, a bracketed line in a speech a parenthetical, an upper-case line ending `TO:` a
 //! transition. Bold, italic and underline are kept. Nothing writes back to these files.
+//!
+//! No text is ever left out: a guess can only change a paragraph's type. A file over the size
+//! limit, or one that would make more elements than a script may hold, is refused whole, as the
+//! other formats are, never imported in part.
 
-use storyteller_core::{Element, ElementKind, MAX_ELEMENTS, Script, fountain, inline};
+use storyteller_core::{CoreError, Element, ElementKind, MAX_ELEMENTS, MAX_INPUT_BYTES, Script, fountain, inline};
 
 /// A paragraph as the source gave it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -30,16 +34,21 @@ struct Para {
 /// One block of paragraphs with no empty paragraph between them.
 type Block = Vec<Para>;
 
-/// The indents (twips from the left margin) a word processor's screenplay layout uses, as
-/// bands: dialogue about 1", parentheticals about 1.5", cues about 2" and more.
+/// Where each band of a screenplay layout starts, in twips from the left margin. Word
+/// processors' screenplay layouts indent dialogue about 1", parentheticals about 1.5" and cues
+/// about 2" or more; the bands start below those (0.5", 1.25", 1.75" and 3" for a transition)
+/// so that a template a little off still lands in the right one.
 const DIALOGUE_FROM: i32 = 720;
 const PARENTHETICAL_FROM: i32 = 1800;
 const CUE_FROM: i32 = 2520;
 const TRANSITION_FROM: i32 = 4320;
 
-/// Read an RTF file as a script. `None` when it is not RTF.
-pub fn from_rtf(bytes: &[u8]) -> Option<Script> {
-    let document = craft_rtf::read(bytes).ok()?;
+/// Read an RTF file as a script.
+pub fn from_rtf(bytes: &[u8]) -> Result<Script, CoreError> {
+    if bytes.len() > MAX_INPUT_BYTES {
+        return Err(CoreError::TooLarge);
+    }
+    let document = craft_rtf::read(bytes).map_err(|_| CoreError::NotRtf)?;
     let mut blocks: Vec<Block> = vec![Vec::new()];
     for para in document.paras() {
         // A line break inside a paragraph (Shift-Enter) separates lines of the same block.
@@ -74,63 +83,85 @@ pub fn from_rtf(bytes: &[u8]) -> Option<Script> {
             }
         }
     }
-    Some(script(blocks))
+    script(blocks)
 }
 
 /// Read Markdown text as a script. Blocks are split at blank lines here, not by the Markdown
-/// reader, which joins a paragraph's lines into one: in a screenplay each line counts. Each line
-/// is read as Markdown for its heading and its emphasis.
-pub fn from_markdown(text: &str) -> Script {
+/// reader, which joins a paragraph's lines into one: in a screenplay each line counts. A line
+/// the Markdown reader reads as a plain paragraph or a heading gives its heading level and its
+/// emphasis; any other line (a list item, a quote, code, a rule, a link definition, a line with
+/// a picture or a link) is kept as typed, so nothing in the file is lost. Fountain's `> … <`
+/// (centred) and `>` (a transition) are honoured.
+pub fn from_markdown(text: &str) -> Result<Script, CoreError> {
+    if text.len() > MAX_INPUT_BYTES {
+        return Err(CoreError::TooLarge);
+    }
     let mut blocks: Vec<Block> = vec![Vec::new()];
     for line in text.lines() {
         if line.trim().is_empty() {
             blocks.push(Vec::new());
             continue;
         }
-        let flow = craft_markdown::parse(line);
-        let Some(craft_flow::FBlock::Para(para)) = flow.blocks.first() else { continue };
-        let heading = match para.kind {
-            craft_flow::Kind::Heading(level) => Some(level.clamp(1, 6)),
-            craft_flow::Kind::Title => Some(1),
-            craft_flow::Kind::Rule => continue,
-            _ => None,
-        };
-        let runs: Vec<inline::Run> = para
-            .inlines
-            .iter()
-            .filter_map(|item| match item {
-                craft_flow::Inline::Text(text, fmt) => Some(inline::Run {
-                    text: text.replace('\n', " "),
-                    style: inline::Style { bold: fmt.bold, italic: fmt.italic, underline: fmt.underline },
-                    note: false,
-                    revised: None,
-                }),
-                _ => None,
-            })
-            .collect();
-        let text = inline::write(&runs).trim().to_string();
-        if let Some(block) = blocks.last_mut()
-            && !inline::plain(&text).trim().is_empty()
-        {
+        let para = markdown_line(line).unwrap_or_else(|| as_typed(line));
+        if let Some(block) = blocks.last_mut() {
             let joined = !block.is_empty();
-            block.push(Para { text, heading, joined, ..Para::default() });
+            block.push(Para { joined, ..para });
         }
     }
     script(blocks)
 }
 
-/// The script the blocks make.
-fn script(blocks: Vec<Block>) -> Script {
+/// A line read as Markdown, when it is a plain paragraph or a heading of text alone and reading
+/// it keeps all its words.
+fn markdown_line(line: &str) -> Option<Para> {
+    let flow = craft_markdown::parse(line);
+    let [craft_flow::FBlock::Para(para)] = flow.blocks.as_slice() else { return None };
+    if para.list.is_some() {
+        return None;
+    }
+    let heading = match para.kind {
+        craft_flow::Kind::Normal => None,
+        craft_flow::Kind::Heading(level) => Some(level.clamp(1, 6)),
+        craft_flow::Kind::Title => Some(1),
+        _ => return None,
+    };
+    let mut runs = Vec::new();
+    for item in &para.inlines {
+        match item {
+            craft_flow::Inline::Text(text, fmt) if fmt.link.is_none() && !fmt.code => runs.push(inline::Run {
+                text: text.replace('\n', " "),
+                style: inline::Style { bold: fmt.bold, italic: fmt.italic, underline: fmt.underline },
+                note: false,
+                revised: None,
+            }),
+            craft_flow::Inline::Anchor(_) | craft_flow::Inline::AnchorEnd(_) => {}
+            _ => return None,
+        }
+    }
+    let text = inline::write(&runs).trim().to_string();
+    (!inline::plain(&text).trim().is_empty()).then_some(Para { text, heading, ..Para::default() })
+}
+
+/// A line kept as typed: its characters escaped so none reads as markup.
+fn as_typed(line: &str) -> Para {
+    let line = line.trim();
+    let (line, centred, right) = match line.strip_prefix('>').map(str::trim_start) {
+        Some(rest) if rest.ends_with('<') => (rest.trim_end_matches('<').trim_end(), true, false),
+        Some(rest) if !rest.is_empty() => (rest, false, true),
+        _ => (line, false, false),
+    };
+    let run = inline::Run { text: line.to_string(), style: inline::Style::default(), note: false, revised: None };
+    Para { text: inline::write(&[run]), centred, right, ..Para::default() }
+}
+
+/// The script the blocks make, or `TooManyElements` when it would be over the limit.
+fn script(blocks: Vec<Block>) -> Result<Script, CoreError> {
     let blocks: Vec<Block> = blocks.into_iter().filter(|b| !b.is_empty()).collect();
-    // Indents decide only when the file uses them: a script typed flush left has none.
-    let indented = blocks.iter().flatten().any(|p| p.indent.is_some_and(|i| i >= DIALOGUE_FROM));
+    let indented = laid_out(blocks.iter().flatten());
     let mut elements = Vec::new();
     for block in &blocks {
         let mut speaking = false;
         for (n, para) in block.iter().enumerate() {
-            if elements.len() >= MAX_ELEMENTS {
-                break;
-            }
             let more = n + 1 < block.len();
             let kind = if indented { by_layout(para, speaking) } else { by_shape(para, speaking, more) };
             speaking = matches!(kind, ElementKind::Character | ElementKind::Parenthetical | ElementKind::Dialogue);
@@ -146,10 +177,28 @@ fn script(blocks: Vec<Block>) -> Script {
             if kind == ElementKind::Section {
                 element.level = para.heading.unwrap_or(1);
             }
+            if elements.len() >= MAX_ELEMENTS {
+                return Err(CoreError::TooManyElements);
+            }
             elements.push(element);
         }
     }
-    Script { elements, ..Script::default() }
+    Ok(Script { elements, ..Script::default() })
+}
+
+/// Whether the paragraphs are laid out as a screenplay, so their indents say their types: some
+/// paragraph sits in the cue band, or paragraphs sit in two different bands. A document typed as
+/// prose with a first-line indent has one band only and is read by shape.
+fn laid_out<'a>(paras: impl Iterator<Item = &'a Para>) -> bool {
+    let (mut dialogue, mut parenthetical) = (false, false);
+    for indent in paras.filter_map(|p| p.indent) {
+        if (CUE_FROM..TRANSITION_FROM).contains(&indent) {
+            return true;
+        }
+        dialogue |= (DIALOGUE_FROM..PARENTHETICAL_FROM).contains(&indent);
+        parenthetical |= (PARENTHETICAL_FROM..CUE_FROM).contains(&indent);
+    }
+    dialogue && parenthetical
 }
 
 /// A paragraph's type from its indent and alignment, its text settling the rest.
@@ -212,7 +261,7 @@ mod tests {
     #[test]
     fn markdown_reads_as_a_screenplay() {
         let md = "INT. FIELD STATION - NIGHT\n\nRain on the roof.\n\nMARA\n(quietly)\nIs it *still* running?\n\nCUT TO:\n";
-        let script = from_markdown(md);
+        let script = from_markdown(md).unwrap();
         assert_eq!(
             kinds(&script),
             [
@@ -228,14 +277,14 @@ mod tests {
 
     #[test]
     fn a_markdown_heading_is_a_section_and_a_lone_capital_line_is_action() {
-        let script = from_markdown("# Act One\n\nTHE GENERATOR COUGHS.\n");
+        let script = from_markdown("# Act One\n\nTHE GENERATOR COUGHS.\n").unwrap();
         assert_eq!(kinds(&script), [(ElementKind::Section, "Act One"), (ElementKind::Action, "THE GENERATOR COUGHS.")]);
         assert_eq!(script.elements[0].level, 1);
     }
 
     #[test]
     fn lines_of_one_paragraph_stay_one_action_or_speech() {
-        let script = from_markdown("Rain on the roof.\nThe lamp swings.\n\nMARA\nIs it running?\nAnswer me.\n");
+        let script = from_markdown("Rain on the roof.\nThe lamp swings.\n\nMARA\nIs it running?\nAnswer me.\n").unwrap();
         assert_eq!(
             kinds(&script),
             [
@@ -256,7 +305,7 @@ mod tests {
 \pard MARA\par
 \pard Is it running?\par
 }";
-        let script = from_rtf(rtf).expect("RTF");
+        let script = from_rtf(rtf).unwrap();
         assert_eq!(
             kinds(&script),
             [
@@ -281,7 +330,7 @@ mod tests {
 \pard Elan pulls.\par
 \pard\qr DISSOLVE TO:\par
 }";
-        let script = from_rtf(rtf).expect("RTF");
+        let script = from_rtf(rtf).unwrap();
         assert_eq!(
             kinds(&script),
             [
@@ -298,14 +347,100 @@ mod tests {
 
     #[test]
     fn text_that_is_not_rtf_is_refused() {
-        assert!(from_rtf(b"INT. HOUSE - DAY").is_none());
+        assert!(matches!(from_rtf(b"INT. HOUSE - DAY"), Err(CoreError::NotRtf)));
     }
 
     #[test]
-    fn hostile_markdown_stays_within_the_element_limit() {
-        let many = "word\n\n".repeat(1000);
-        assert_eq!(from_markdown(&many).elements.len(), 1000);
-        assert!(from_markdown("").elements.is_empty());
-        assert!(from_rtf(b"{\\rtf1").is_some_and(|s| s.elements.is_empty()));
+    fn empty_files_make_empty_scripts() {
+        assert!(from_markdown("").unwrap().elements.is_empty());
+        assert!(from_rtf(b"{\\rtf1").unwrap().elements.is_empty());
+    }
+
+    #[test]
+    fn oversize_files_are_refused_not_cut_short() {
+        let mut rtf = b"{\\rtf1 ".to_vec();
+        rtf.resize(MAX_INPUT_BYTES + 1, b'a');
+        assert!(matches!(from_rtf(&rtf), Err(CoreError::TooLarge)));
+        assert!(matches!(from_markdown(&"a".repeat(MAX_INPUT_BYTES + 1)), Err(CoreError::TooLarge)));
+    }
+
+    #[test]
+    fn a_script_over_the_element_limit_is_refused_whole() {
+        let at_limit = "word\n\n".repeat(MAX_ELEMENTS);
+        assert_eq!(from_markdown(&at_limit).unwrap().elements.len(), MAX_ELEMENTS);
+        let over = "word\n\n".repeat(MAX_ELEMENTS + 1);
+        assert!(matches!(from_markdown(&over), Err(CoreError::TooManyElements)));
+    }
+
+    #[test]
+    fn markdown_lines_that_are_not_plain_paragraphs_are_kept_as_typed() {
+        let md = "- Rain.\n\n1. The lamp.\n\n    indented line\n\n---\n\n[ref]: https://example.com\n\nSee [the map](https://example.com) and `code`.\n\n<!-- a comment -->\n";
+        let script = from_markdown(md).unwrap();
+        let plain: Vec<String> = script.elements.iter().map(|e| inline::plain(&e.text)).collect();
+        assert_eq!(
+            plain,
+            [
+                "- Rain.",
+                "1. The lamp.",
+                "indented line",
+                "---",
+                "[ref]: https://example.com",
+                "See [the map](https://example.com) and `code`.",
+                "<!-- a comment -->"
+            ]
+        );
+        assert!(script.elements.iter().all(|e| e.kind == ElementKind::Action));
+    }
+
+    #[test]
+    fn fountain_centred_and_transition_marks_are_honoured() {
+        let script = from_markdown("> THE END <\n\n> SMASH CUT TO:\n").unwrap();
+        assert_eq!(kinds(&script), [(ElementKind::Centered, "THE END"), (ElementKind::Transition, "SMASH CUT TO:")]);
+    }
+
+    #[test]
+    fn dialogue_starting_with_a_dash_keeps_it() {
+        let script = from_markdown("MARA\n- and then nothing.\n").unwrap();
+        assert_eq!(kinds(&script), [(ElementKind::Character, "MARA"), (ElementKind::Dialogue, "- and then nothing.")]);
+    }
+
+    #[test]
+    fn prose_with_a_first_line_indent_is_read_by_shape() {
+        // Every paragraph indented 0.5" on its first line: one band, so not a screenplay layout.
+        let rtf = br"{\rtf1\ansi\deff0 {\fonttbl{\f0 Courier;}}
+\pard\fi720 INT. HUT - DAY\par
+\pard\par
+\pard\fi720 NORA\par
+\pard\fi720 It held.\par
+\pard\par
+\pard\fi720 The wind drops.\par
+}";
+        let script = from_rtf(rtf).unwrap();
+        assert_eq!(
+            kinds(&script),
+            [
+                (ElementKind::SceneHeading, "INT. HUT - DAY"),
+                (ElementKind::Character, "NORA"),
+                (ElementKind::Dialogue, "It held."),
+                (ElementKind::Action, "The wind drops."),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_word_survives_any_guess() {
+        // Whatever types the paragraphs get, the words all come through.
+        let rtf = br"{\rtf1\ansi\deff0 {\fonttbl{\f0 Courier;}}
+\pard\li3168 alpha\par
+\pard\li1440 BRAVO\line charlie\par
+\pard\qc delta\par
+\pard\li5000 echo\par
+\trowd\cellx2000 foxtrot\cell\row
+}";
+        let script = from_rtf(rtf).unwrap();
+        let all: String = script.elements.iter().map(|e| inline::plain(&e.text)).collect::<Vec<_>>().join(" ");
+        for word in ["alpha", "BRAVO", "charlie", "delta", "echo", "foxtrot"] {
+            assert!(all.contains(word), "{word} in {all:?}");
+        }
     }
 }
