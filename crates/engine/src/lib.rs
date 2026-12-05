@@ -8,6 +8,7 @@ pub mod control;
 pub mod files;
 pub mod find;
 pub mod flow;
+pub mod import;
 pub mod reports;
 pub mod scenes_file;
 pub mod session;

@@ -34,7 +34,7 @@ pub fn is_transition(text: &str) -> bool {
 }
 
 /// An upper-case name (extensions in brackets may be any case) with at least one letter.
-fn is_character_line(text: &str) -> bool {
+pub fn is_character_line(text: &str) -> bool {
     let name = crate::model::character_name(text);
     !name.is_empty()
         && name.chars().any(char::is_alphabetic)

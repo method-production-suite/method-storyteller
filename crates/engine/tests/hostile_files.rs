@@ -72,7 +72,21 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
         ("fadein", encode(FileFormat::FadeIn)),
         ("mstory", encode(FileFormat::Mstory)),
         ("highland", stored_zip("Pilot.textbundle/text.fountain", source.as_bytes())),
+        ("md", source.as_bytes().to_vec()),
+        ("rtf", rtf_of(source)),
     ]
+}
+
+/// `text` as an RTF file, a paragraph per line, with a little formatting and a table.
+fn rtf_of(text: &str) -> Vec<u8> {
+    let mut out = String::from("{\\rtf1\\ansi\\deff0 {\\fonttbl{\\f0 Courier;}}\n");
+    for (n, line) in text.lines().enumerate() {
+        let line = line.replace('\\', "\\\\").replace('{', "\\{").replace('}', "\\}");
+        let indent = [0, 1440, 2304, 3168][n % 4];
+        out.push_str(&format!("\\pard\\li{indent} {{\\b0 {line}}}\\par\n"));
+    }
+    out.push_str("\\trowd\\cellx2000 A\\cell\\row\n}");
+    out.into_bytes()
 }
 
 /// `bytes` damaged in one of several ways.

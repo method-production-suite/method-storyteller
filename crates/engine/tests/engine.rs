@@ -1065,6 +1065,37 @@ fn a_highland_file_imports_as_a_new_unsaved_script() {
 }
 
 #[test]
+fn rtf_and_markdown_files_import_as_new_unsaved_scripts() {
+    let registry = Registry::new();
+    let dir = tempfile::tempdir().unwrap();
+    let rtf = r"{\rtf1\ansi\deff0 {\fonttbl{\f0 Courier;}}
+\pard INT. HUT - DAY\par
+\pard\par
+\pard NORA\par
+\pard It {\i held}.\par
+}";
+    for (name, text) in
+        [("Pilot.rtf", rtf), ("Pilot.md", "INT. HUT - DAY\n\nNORA\nIt *held*.\n"), ("Pilot.markdown", "INT. HUT - DAY\n\nNORA\nIt *held*.\n")]
+    {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        let mut s = Session::default();
+        let opened = registry.run("file.open", &mut s, json!({ "path": path }).as_object().unwrap()).unwrap();
+        assert!(opened.message.unwrap().starts_with("Imported 3 elements"), "{name}");
+        assert_eq!(kinds(&s), [K::SceneHeading, K::Character, K::Dialogue], "{name}");
+        assert_eq!(s.script.elements[2].text, "It *held*.", "{name}: the italic is kept");
+        assert!(s.path.is_none(), "{name}: nothing writes back to it");
+        assert!(s.dirty, "{name}: so closing it asks");
+    }
+    // A file named .rtf that is not RTF says so, and leaves the script open as it was.
+    let path = dir.path().join("Plain.rtf");
+    std::fs::write(&path, "INT. HUT - DAY").unwrap();
+    let mut s = Session::new(storyteller_core::fountain::parse(RANGE_SCRIPT).unwrap());
+    assert!(registry.run("file.open", &mut s, json!({ "path": path }).as_object().unwrap()).is_err());
+    assert_eq!(s.script.elements.len(), 5);
+}
+
+#[test]
 fn autocomplete_lists_are_edited_learned_and_kept_in_the_file() {
     let registry = Registry::new();
     let mut s = Session::new(storyteller_core::fountain::parse(RANGE_SCRIPT).unwrap());
