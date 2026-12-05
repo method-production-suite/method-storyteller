@@ -121,7 +121,7 @@ fn gallery() {
     let script = root.join("examples/field-station.fountain");
     // One shot by name, when only that one is wanted.
     let only = std::env::var("STORYTELLER_GALLERY_ONLY").ok();
-    let states: [(&str, &[&str]); 32] = [
+    let states: [(&str, &[&str]); 35] = [
         ("autocomplete-lists", &["app.lists"]),
         ("go-to-act", &["app.go_to"]),
         ("go-to-bookmark", &["app.go_to"]),
@@ -133,6 +133,9 @@ fn gallery() {
         ("characters", &["app.characters"]),
         ("recovery", &[]),
         ("styled-text", &[]),
+        ("formatting-marks", &[]),
+        ("page-break", &[]),
+        ("draft-break", &[]),
         ("multi-cam-page", &[]),
         ("open-recent", &[]),
         ("spelling", &["app.spelling"]),
@@ -242,13 +245,32 @@ fn gallery() {
                         harness.state_mut().find_recovery();
                     }
                 }
-                "styled-text" => {
+                "styled-text" | "formatting-marks" => {
                     let app = harness.state_mut();
-                    if let Some(element) = app.session.script.elements.get_mut(2) {
-                        element.text = "A **bold** word, an *italic* word and an _underlined_ one, each with its markup faint.".into();
+                    // The first action line: bold, italic and underline as they print, or with
+                    // their markers shown faint (View > Show Formatting Marks).
+                    let action = app.session.script.elements.iter().position(|e| e.kind == storyteller_core::ElementKind::Action);
+                    if let Some(element) = action.and_then(|at| app.session.script.elements.get_mut(at)) {
+                        element.text = "Mara reads a **bold** word, an *italic* word and an _underlined_ one off the map.".into();
+                    }
+                    if name == "formatting-marks" {
+                        app.prefs.update(|p| p.view.formatting_marks = true);
                     }
                     app.session.invalidate_layout();
                     app.editor.pending_focus = Some((0, 0));
+                }
+                "page-break" | "draft-break" => {
+                    // The first page that starts inside a paragraph: Page view carries the
+                    // paragraph on to the next sheet; Draft view marks the break in it.
+                    let app = harness.state_mut();
+                    if name == "draft-break" {
+                        app.prefs.update(|p| p.view.page_view = false);
+                    }
+                    let split = app.session.paginated().pages.iter().filter_map(|page| page.start).find(|(_, before)| *before > 0);
+                    if let Some((element, _)) = split {
+                        app.session.caret = Caret { element, offset: 0 };
+                        app.editor.pending_focus = Some((element, 0));
+                    }
                 }
                 "open-recent" => {
                     let app = harness.state_mut();
