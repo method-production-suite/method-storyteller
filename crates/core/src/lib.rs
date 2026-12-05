@@ -42,6 +42,8 @@ pub enum CoreError {
     NotOsf(String),
     #[error("the XML is damaged: {0}")]
     Xml(String),
+    #[error("the file is not a Rich Text Format document")]
+    NotRtf,
 }
 
 /// Decode bytes from disk as UTF-8 text, dropping a leading byte-order mark.
