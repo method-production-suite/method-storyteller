@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<FinalDraft DocumentType="Script" Template="No" Version="5">
+  <Content>
+    <Paragraph Type="New Act">
+      <Text>TEASER</Text>
+    </Paragraph>
+    <Paragraph Type="Scene Heading">
+      <SceneProperties Length="2/8" Page="1" Title=""/>
+      <Text>INT. FIELD STATION - NIGHT (1)</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The lamp swings.</Text>
+    </Paragraph>
+    <Paragraph Type="Character">
+      <Text>MARA</Text>
+    </Paragraph>
+    <Paragraph Type="Dialogue">
+      <Text>Act 1, and still raining.</Text>
+    </Paragraph>
+    <Paragraph Type="End of Act">
+      <Text>END OF TEASER</Text>
+    </Paragraph>
+    <Paragraph Type="New Act">
+      <Text>ACT ONE</Text>
+    </Paragraph>
+    <Paragraph Type="Scene Heading">
+      <SceneProperties Length="2/8" Page="2" Title=""/>
+      <Text>INT. FIELD STATION - NIGHT (2)</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The lamp swings.</Text>
+    </Paragraph>
+    <Paragraph Type="Character">
+      <Text>MARA</Text>
+    </Paragraph>
+    <Paragraph Type="Dialogue">
+      <Text>Act 2, and still raining.</Text>
+    </Paragraph>
+    <Paragraph Type="End of Act">
+      <Text>END OF ACT ONE</Text>
+    </Paragraph>
+    <Paragraph Type="New Act">
+      <Text>ACT TWO</Text>
+    </Paragraph>
+    <Paragraph Type="Scene Heading">
+      <SceneProperties Length="2/8" Page="3" Title=""/>
+      <Text>INT. FIELD STATION - NIGHT (3)</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The lamp swings.</Text>
+    </Paragraph>
+    <Paragraph Type="Character">
+      <Text>MARA</Text>
+    </Paragraph>
+    <Paragraph Type="Dialogue">
+      <Text>Act 3, and still raining.</Text>
+    </Paragraph>
+    <Paragraph Type="End of Act">
+      <Text>END OF ACT TWO</Text>
+    </Paragraph>
+    <Paragraph Type="New Act">
+      <Text>ACT THREE</Text>
+    </Paragraph>
+    <Paragraph Type="Scene Heading">
+      <SceneProperties Length="2/8" Page="4" Title=""/>
+      <Text>INT. FIELD STATION - NIGHT (4)</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The lamp swings.</Text>
+    </Paragraph>
+    <Paragraph Type="Character">
+      <Text>MARA</Text>
+    </Paragraph>
+    <Paragraph Type="Dialogue">
+      <Text>Act 4, and still raining.</Text>
+    </Paragraph>
+    <Paragraph Type="End of Act">
+      <Text>END OF ACT THREE</Text>
+    </Paragraph>
+    <Paragraph Type="New Act">
+      <Text>ACT FOUR</Text>
+    </Paragraph>
+    <Paragraph Type="Scene Heading">
+      <SceneProperties Length="2/8" Page="5" Title=""/>
+      <Text>INT. FIELD STATION - NIGHT (5)</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The lamp swings.</Text>
+    </Paragraph>
+    <Paragraph Type="Character">
+      <Text>MARA</Text>
+    </Paragraph>
+    <Paragraph Type="Dialogue">
+      <Text>Act 5, and still raining.</Text>
+    </Paragraph>
+    <Paragraph Type="End of Act">
+      <Text>END OF ACT FOUR</Text>
+    </Paragraph>
+    <Paragraph Type="New Act">
+      <Text>ACT FIVE</Text>
+    </Paragraph>
+    <Paragraph Type="Scene Heading">
+      <SceneProperties Length="2/8" Page="6" Title=""/>
+      <Text>INT. FIELD STATION - NIGHT (6)</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The lamp swings.</Text>
+    </Paragraph>
+    <Paragraph Type="Character">
+      <Text>MARA</Text>
+    </Paragraph>
+    <Paragraph Type="Dialogue">
+      <Text>Act 6, and still raining.</Text>
+    </Paragraph>
+    <Paragraph Type="End of Act">
+      <Text>END OF ACT FIVE</Text>
+    </Paragraph>
+    <Paragraph Type="New Act">
+      <Text>TAG</Text>
+    </Paragraph>
+    <Paragraph Type="Scene Heading">
+      <SceneProperties Length="2/8" Page="7" Title=""/>
+      <Text>INT. FIELD STATION - NIGHT (7)</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The lamp swings.</Text>
+    </Paragraph>
+    <Paragraph Type="Character">
+      <Text>MARA</Text>
+    </Paragraph>
+    <Paragraph Type="Dialogue">
+      <Text>Act 7, and still raining.</Text>
+    </Paragraph>
+    <Paragraph Type="End of Act">
+      <Text>END OF TAG</Text>
+    </Paragraph>
+  </Content>
+</FinalDraft>
