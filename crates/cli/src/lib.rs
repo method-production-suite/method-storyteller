@@ -26,7 +26,7 @@ USAGE:
     method-storyteller convert <input> <output>        Convert between .fountain, .fdx and .pdf (by extension)
     method-storyteller pdf <input> [output.pdf]        Export a PDF (default: next to the input)
     method-storyteller paginate <input> [--text]       Page count and scenes; --text prints the pages
-    method-storyteller info <input>                    Scenes, characters and pages
+    method-storyteller info <input> [--json]           Scenes, characters and pages; --json as one JSON object
     method-storyteller report <input> <report> [out]   scenes, locations, characters or cast: CSV, or a PDF table to a .pdf (default: CSV to stdout)
     method-storyteller text <input> [output.txt]       The script as plain text, as it reads on the page
     method-storyteller export-scenes <input> [out]     The scenes for Method Schedule's File > Import Script (default: <input>.mscenes)
@@ -109,8 +109,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         "info" => {
             let input = arg(args, 1, "input")?;
+            let json = args.iter().skip(2).any(|a| a == "--json");
             let mut session = open(&input)?;
-            let pages = session.paginated().page_count();
+            let paginated = session.paginated();
+            let pages = paginated.page_count();
+            let scenes: Vec<Value> = paginated
+                .scenes
+                .iter()
+                .map(|scene| serde_json::json!({ "number": scene.number, "heading": scene.heading, "page": scene.page }))
+                .collect();
             let script = &session.script;
             let mut characters: Vec<(String, usize)> = Vec::new();
             for element in script.elements.iter().filter(|e| e.kind == ElementKind::Character) {
@@ -121,6 +128,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 }
             }
             characters.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            if json {
+                let characters: Vec<Value> = characters.iter().map(|(name, count)| serde_json::json!({ "name": name, "speeches": count })).collect();
+                let info = serde_json::json!({ "pages": pages, "scenes": scenes, "characters": characters });
+                println!("{info}");
+                return Ok(());
+            }
             println!("{}", script.title_page.get("Title").map(storyteller_core::inline::plain).unwrap_or_else(|| input.display().to_string()));
             println!("{pages} pages, {} scenes, {} elements", script.scene_indices().len(), script.elements.len());
             for (name, count) in characters {
