@@ -20,6 +20,9 @@ craft-pdf = { git = "https://github.com/storytold/craft-libs", rev = "531f12d235
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb" }
 craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb" }
 craft-quit = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb", features = ["egui", "menu"] }
+craft-rtf = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb" }
+craft-markdown = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb" }
+craft-flow = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb" }
 # method-libs: the suite's updater, pinned to one reviewed revision.
 method-update = { git = "https://github.com/method-production-suite/method-libs", rev = "fa7d430e17b56f0776b9bb64396cdc90e251230f" }
 

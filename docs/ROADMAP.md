@@ -360,34 +360,25 @@ General plumbing comes from craft-libs at the suite's one rev; the script model,
 and OSF stay ours. In order:
 
 13. **The suite rev** [have] S. Every craft-libs dependency and the `krilla` patch on the suite
-    rev (`531f12d`), bumped together each month when MOrg moves it. `craft-atomic` moves to
-    `method-libs` when MOrg says.
-14. **Import from Word, RTF and Markdown** [missing] M. File > Open reads `.docx` (`craft-docx`),
-    `.rtf` (`craft-rtf`) and `.md` (`craft-markdown`), turning paragraphs into screenplay
-    elements by their shape (capitals and INT./EXT. a heading, a centred capital line a cue, a
-    parenthesised line a parenthetical), as pasting screenplay text already does. Import only:
-    Save goes to `.mstory`, OSF or Fountain. `craft-docx` brings several craft-libs crates of its
-    own (`craft-opc`, `craft-wordmodel`, `craft-offcrypto`, `craft-drawingml`, `craft-math`), all
-    non-UI; `cargo deny` and the crate-age check must pass with them.
-15. **`.fdx` read through `craft-xml`** [missing] S. `fdx_read.rs` and the `.fdx` helpers parse
-    with `quick-xml` directly, which already expands no entities beyond the five built-in ones;
-    `craft-xml` adds limits on nesting, element count and size for a hostile file. Same model
-    out, the private corpus still round-tripping identically; writing `.fdx` stays as it is. It
-    pins `quick-xml` 0.41 where we use 0.42, so both are in the lock until one side moves. Small
-    gain, so after the import.
-16. **Spelling through `craft-proof`** [missing] M. Replaces `spellbook` and our bundled SCOWL
-    files with craft-proof's checker (US and UK English, decision 16 unchanged), and adds its
-    suggestions tuning and user and ignored words. Two things to settle with MOrg first: it
-    embeds its word lists from a `craft-i18n` checkout at build time (`CRAFT_I18N_DIR`), which
-    our CI and release builds would need; and without a folder set it looks for dictionaries in
-    another app's folder under the user's application data, so Storyteller must always set its
-    own. Until then the current checker stays.
+    rev (`531f12d`), bumped together each month when MOrg moves it. `craft-atomic` stays from
+    craft-libs, since `craft-settings` brings it anyway (MOrg, 2026-12-05).
+14. **Import from RTF and Markdown** [have] M. File > Open imports `.rtf` (`craft-rtf`) and `.md`
+    (`craft-markdown`) as a new, unsaved script, typing each paragraph by its indent where the
+    file is laid out as a screenplay and by its shape otherwise; bold, italic and underline
+    kept. Twelve packages more in the lock, four of them from crates.io.
+15. **Import from Word** [waiting] S. `craft-docx` brings 40 packages, including a second
+    RustCrypto stack, with no feature to leave out password-protected files (MOrg, 2026-12-05).
+    Until that changes, a Word script is saved as RTF first, as the user guide says.
+16. **Spelling through `craft-proof`**: not now, see SUITE-STANDARDS.md §9 (it embeds word
+    lists from a `craft-i18n` checkout at build time, and falls back to another app's
+    dictionaries folder). The current checker stays. (Reading `.fdx` through `craft-xml` was
+    dropped: a second `quick-xml` version for a small gain.)
 
 ### Smaller items
 - **Page view** [have] S. A paragraph or speech the page breaks inside continues on the next
   sheet at the line the page starts with, with the page's (MORE) and continued cue drawn faint;
   draft view shows a page-break mark between those lines.
-- **Imports** [partial] S each. `.highland` [have]. PDF waits on Method Reader's crates being
+- **Imports** [partial] S each. `.highland`, RTF and Markdown [have]; Word waits (item 15). PDF waits on Method Reader's crates being
   relicensed. `.celtx` waits on a saved file to read, since there is no public description of it.
 - **Stored autocomplete lists** [have] M. Lists kept in the document, learned on save, editable;
   the extension-on-Tab option.

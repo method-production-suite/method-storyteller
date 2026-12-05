@@ -150,7 +150,8 @@ same pixels every run. The app is drawn offscreen (nothing opens on screen); the
 needs Chrome. It is a release step rather than a CI gate.
 
 Method Storyteller builds on [craft-libs](https://github.com/storytold/craft-libs) (PDF writing,
-atomic saves, settings, macOS quit) and follows the conventions of the storytold Craft apps.
+RTF and Markdown reading, atomic saves, settings, macOS quit) and follows the conventions of the
+storytold Craft apps.
 
 ## Licence
 

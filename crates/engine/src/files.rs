@@ -4,6 +4,7 @@
 use std::io::Read;
 use std::path::Path;
 
+use crate::import;
 use serde::{Deserialize, Serialize};
 use storyteller_core::layout::Layout;
 use storyteller_core::{CoreError, MAX_INPUT_BYTES, Script, decode_text, fdx, fountain, osf};
@@ -118,6 +119,14 @@ pub fn open(path: &Path) -> Result<(Script, FileFormat), FileError> {
     let mut bytes = Vec::new();
     // Read one byte past the limit so oversize files are refused rather than truncated.
     file.take(MAX_INPUT_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(read_error)?;
+    if has_extension(path, &["rtf"]) {
+        return import::from_rtf(&bytes)
+            .map(|script| (script, FileFormat::Fountain))
+            .ok_or_else(|| FileError::Archive("the RTF file could not be read".into()));
+    }
+    if has_extension(path, &["md", "markdown"]) {
+        return Ok((import::from_markdown(decode_text(&bytes)?), FileFormat::Fountain));
+    }
     if container::is_zip(&bytes) && is_import(path) {
         let document = container::read_text_bundle(&bytes).map_err(FileError::Archive)?;
         return Ok((fountain::parse(decode_text(&document)?)?, FileFormat::Fountain));
@@ -148,9 +157,14 @@ pub fn open(path: &Path) -> Result<(Script, FileFormat), FileError> {
 }
 
 /// Whether a file is one this app reads but never writes back: it opens as a new, unsaved script,
-/// to be saved in a format of ours. A `.highland` file, which is a ZIP of Fountain text.
+/// to be saved in a format of ours. A `.highland` file (a ZIP of Fountain text), RTF and
+/// Markdown.
 pub fn is_import(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("highland"))
+    has_extension(path, &["highland", "rtf", "md", "markdown"])
+}
+
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| extensions.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// The XML format a text's root element names, if it is XML.
