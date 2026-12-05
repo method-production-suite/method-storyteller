@@ -174,8 +174,9 @@ says otherwise.
   keys, revision output details, and the outline elements of older versions. A ninth (added
   2026-10-28): how a locked page's `Position` counts, from a small locked script saved after
   each of a few known edits ([research/locked-pages.md](research/locked-pages.md)); until then
-  locks read from `.fdx` are kept but paginate as unlocked. Prepared files and a click list
-  come before the session.
+  locks read from `.fdx` are kept but paginate as unlocked. **Ready now:** the files and the
+  click list are in [research/parity-session.md](research/parity-session.md); one sitting of
+  about 60 to 90 minutes, nothing to type beyond a few words, every file invented.
 - **The design pass (D).** Look at the contact sheet ([design-pass.md](design-pass.md)): every
   surface, light beside dark, in one picture, and say what feels off. Ready now; a few minutes.
   Nothing needs the app open on your screen.

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<FinalDraft DocumentType="Script" Template="No" Version="5">
+  <Content>
+    <Paragraph Type="Outline 1">
+      <Text>ACT ONE</Text>
+    </Paragraph>
+    <Paragraph Type="Summary">
+      <Text>Mara finds the generator failing.</Text>
+    </Paragraph>
+    <Paragraph Type="Scene Heading" Number="1">
+      <SceneProperties Length="3/8" Page="1" Title=""/>
+      <Text>INT. FIELD STATION - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>Rain hammers the roof. A </Text>
+      <Text Style="Bold">generator</Text>
+      <Text> coughs, </Text>
+      <Text Style="Italic">once</Text>
+      <Text>, then </Text>
+      <Text Style="Underline">twice</Text>
+      <Text>. </Text>
+      <ScriptNote StorytellerInline="Yes"><Paragraph><Text>Is the generator on screen?</Text></Paragraph></ScriptNote>
+    </Paragraph>
+    <Paragraph Type="Character">
+      <Text>MARA</Text>
+    </Paragraph>
+    <Paragraph Type="Parenthetical">
+      <Text>(to herself)</Text>
+    </Paragraph>
+    <Paragraph Type="Dialogue">
+      <Text>Not tonight.</Text>
+    </Paragraph>
+    <Paragraph>
+      <DualDialogue>
+        <Paragraph Type="Character">
+          <Text>BEN</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue">
+          <Text>Hold the lamp.</Text>
+        </Paragraph>
+        <Paragraph Type="Character">
+          <Text>MARA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue">
+          <Text>I am holding it.</Text>
+        </Paragraph>
+        <Paragraph Type="Lyrics">
+          <Text>Down by the water, the lamps go out</Text>
+        </Paragraph>
+      </DualDialogue>
+    </Paragraph>
+    <Paragraph Type="Action" Alignment="Center">
+      <Text>THE STATION</Text>
+    </Paragraph>
+    <Paragraph Type="Transition">
+      <Text>CUT TO:</Text>
+    </Paragraph>
+    <Paragraph Type="Scene Heading" Number="2">
+      <SceneProperties Length="2/8" Page="1" Title=""/>
+      <Text>EXT. RIDGE - DAY</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>Wind across the grass.</Text>
+    </Paragraph>
+    <Paragraph Type="Shot">
+      <Text>THE MAST</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>Its lights blink red.</Text>
+    </Paragraph>
+  </Content>
+  <TitlePage>
+    <Content>
+      <Paragraph Alignment="Center" Type="Title Page" StorytellerField="Title">
+        <Text>THE FIELD STATION</Text>
+      </Paragraph>
+      <Paragraph Alignment="Center" Type="Title Page" StorytellerField="Credit">
+        <Text>written by</Text>
+      </Paragraph>
+      <Paragraph Alignment="Center" Type="Title Page" StorytellerField="Author">
+        <Text>A. Writer</Text>
+      </Paragraph>
+      <Paragraph Alignment="Right" Type="Title Page" StorytellerField="Draft date">
+        <Text>Parity draft</Text>
+      </Paragraph>
+    </Content>
+  </TitlePage>
+</FinalDraft>

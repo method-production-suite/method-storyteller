@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<FinalDraft DocumentType="Script" Template="No" Version="5">
+  <Content>
+    <Paragraph Type="Scene Heading">
+      <SceneProperties Length="1 1/8" Page="1" Title=""/>
+      <Text>INT. FIELD STATION - NIGHT</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 1.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 2.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 3.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 4.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 5.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 6.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 7.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 8.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 9.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 10.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 11.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 12.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 13.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 14.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 15.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 16.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 17.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 18.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 19.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 20.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 21.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 22.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 23.</Text>
+    </Paragraph>
+    <Paragraph Type="Action">
+      <Text>The rain keeps on, line 24.</Text>
+    </Paragraph>
+    <Paragraph>
+      <DualDialogue>
+        <Paragraph Type="Character">
+          <Text>MARA</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue">
+          <Text>We check every room tonight, then the store, then the mast, then the shed by the water.</Text>
+        </Paragraph>
+        <Paragraph Type="Character">
+          <Text>BEN</Text>
+        </Paragraph>
+        <Paragraph Type="Dialogue">
+          <Text>We check nothing until morning. The rain will stop, the wind will drop, and the mast will still be there.</Text>
+        </Paragraph>
+      </DualDialogue>
+    </Paragraph>
+  </Content>
+</FinalDraft>
