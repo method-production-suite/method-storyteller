@@ -354,6 +354,35 @@ wait for a decision above.
 **Parallel tracks while M4 runs:** the release workflow's updater files (`latest.json` and the
 signed `.app.tar.gz`), the OSF and Fountain study, and the design pass. Each is its own PR.
 
+### From craft-libs (SUITE-STANDARDS.md §9, adopted 2026-12-05)
+
+General plumbing comes from craft-libs at the suite's one rev; the script model, Fountain, `.fdx`
+and OSF stay ours. In order:
+
+13. **The suite rev** [have] S. Every craft-libs dependency and the `krilla` patch on the suite
+    rev (`531f12d`), bumped together each month when MOrg moves it. `craft-atomic` moves to
+    `method-libs` when MOrg says.
+14. **Import from Word, RTF and Markdown** [missing] M. File > Open reads `.docx` (`craft-docx`),
+    `.rtf` (`craft-rtf`) and `.md` (`craft-markdown`), turning paragraphs into screenplay
+    elements by their shape (capitals and INT./EXT. a heading, a centred capital line a cue, a
+    parenthesised line a parenthetical), as pasting screenplay text already does. Import only:
+    Save goes to `.mstory`, OSF or Fountain. `craft-docx` brings several craft-libs crates of its
+    own (`craft-opc`, `craft-wordmodel`, `craft-offcrypto`, `craft-drawingml`, `craft-math`), all
+    non-UI; `cargo deny` and the crate-age check must pass with them.
+15. **`.fdx` read through `craft-xml`** [missing] S. `fdx_read.rs` and the `.fdx` helpers parse
+    with `quick-xml` directly, which already expands no entities beyond the five built-in ones;
+    `craft-xml` adds limits on nesting, element count and size for a hostile file. Same model
+    out, the private corpus still round-tripping identically; writing `.fdx` stays as it is. It
+    pins `quick-xml` 0.41 where we use 0.42, so both are in the lock until one side moves. Small
+    gain, so after the import.
+16. **Spelling through `craft-proof`** [missing] M. Replaces `spellbook` and our bundled SCOWL
+    files with craft-proof's checker (US and UK English, decision 16 unchanged), and adds its
+    suggestions tuning and user and ignored words. Two things to settle with MOrg first: it
+    embeds its word lists from a `craft-i18n` checkout at build time (`CRAFT_I18N_DIR`), which
+    our CI and release builds would need; and without a folder set it looks for dictionaries in
+    another app's folder under the user's application data, so Storyteller must always set its
+    own. Until then the current checker stays.
+
 ### Smaller items
 - **Page view** [have] S. A paragraph or speech the page breaks inside continues on the next
   sheet at the line the page starts with, with the page's (MORE) and continued cue drawn faint;
