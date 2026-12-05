@@ -16,10 +16,10 @@ storyteller-engine = { path = "crates/engine" }
 storyteller-platform = { path = "crates/platform" }
 
 # craft-libs: every crate and the krilla patch below pin the same full revision.
-craft-pdf = { git = "https://github.com/storytold/craft-libs", rev = "3832c47ef68a0e6214f2c1e85f3526b6adcb686e", version = "=0.1.0", default-features = false, features = ["write", "write-simple-text"] }
-craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "3832c47ef68a0e6214f2c1e85f3526b6adcb686e" }
-craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "3832c47ef68a0e6214f2c1e85f3526b6adcb686e" }
-craft-quit = { git = "https://github.com/storytold/craft-libs", rev = "3832c47ef68a0e6214f2c1e85f3526b6adcb686e", features = ["egui", "menu"] }
+craft-pdf = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb", version = "=0.1.0", default-features = false, features = ["write", "write-simple-text"] }
+craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb" }
+craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb" }
+craft-quit = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb", features = ["egui", "menu"] }
 # method-libs: the suite's updater, pinned to one reviewed revision.
 method-update = { git = "https://github.com/method-production-suite/method-libs", rev = "fa7d430e17b56f0776b9bb64396cdc90e251230f" }
 
@@ -47,7 +47,7 @@ dbg_macro = "warn"
 
 # craft-pdf requires the consuming workspace to patch krilla to craft-libs' vendored copy.
 [patch.crates-io]
-krilla = { git = "https://github.com/storytold/craft-libs", rev = "3832c47ef68a0e6214f2c1e85f3526b6adcb686e", version = "=0.8.2" }
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "531f12d23506401fa773b6e31a12e70d646636eb", version = "=0.8.2" }
 
 [profile.dev]
 # Smaller dev builds (the suite's disk rules): line tables for our crates, none for dependencies.

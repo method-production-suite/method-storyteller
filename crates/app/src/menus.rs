@@ -89,6 +89,10 @@ impl StorytellerApp {
                 Err(error) => eprintln!("could not install the menu bar: {error}"),
             }
         }
+        // Fallback only, when the full menu bar above could not be installed. craft-quit now
+        // points at craft-menu's version, a UI crate the suite has not taken on; this one still
+        // works and stays until it does.
+        #[allow(deprecated)]
         if let Err(error) = craft_quit::install_app_menu(ctx, APP_NAME) {
             eprintln!("could not install the app menu: {error}");
         }

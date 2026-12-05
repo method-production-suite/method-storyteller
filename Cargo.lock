@@ -698,7 +698,7 @@ dependencies = [
 [[package]]
 name = "craft-atomic"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=3832c47ef68a0e6214f2c1e85f3526b6adcb686e#3832c47ef68a0e6214f2c1e85f3526b6adcb686e"
+source = "git+https://github.com/storytold/craft-libs?rev=531f12d23506401fa773b6e31a12e70d646636eb#531f12d23506401fa773b6e31a12e70d646636eb"
 dependencies = [
  "rustix 1.1.6",
 ]
@@ -706,7 +706,7 @@ dependencies = [
 [[package]]
 name = "craft-pdf"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=3832c47ef68a0e6214f2c1e85f3526b6adcb686e#3832c47ef68a0e6214f2c1e85f3526b6adcb686e"
+source = "git+https://github.com/storytold/craft-libs?rev=531f12d23506401fa773b6e31a12e70d646636eb#531f12d23506401fa773b6e31a12e70d646636eb"
 dependencies = [
  "krilla",
  "thiserror 2.0.21",
@@ -715,7 +715,7 @@ dependencies = [
 [[package]]
 name = "craft-quit"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=3832c47ef68a0e6214f2c1e85f3526b6adcb686e#3832c47ef68a0e6214f2c1e85f3526b6adcb686e"
+source = "git+https://github.com/storytold/craft-libs?rev=531f12d23506401fa773b6e31a12e70d646636eb#531f12d23506401fa773b6e31a12e70d646636eb"
 dependencies = [
  "dispatch2",
  "egui",
@@ -727,7 +727,7 @@ dependencies = [
 [[package]]
 name = "craft-settings"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=3832c47ef68a0e6214f2c1e85f3526b6adcb686e#3832c47ef68a0e6214f2c1e85f3526b6adcb686e"
+source = "git+https://github.com/storytold/craft-libs?rev=531f12d23506401fa773b6e31a12e70d646636eb#531f12d23506401fa773b6e31a12e70d646636eb"
 dependencies = [
  "craft-atomic",
  "dirs",
@@ -822,7 +822,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1102,7 +1102,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1788,7 +1788,7 @@ dependencies = [
 [[package]]
 name = "krilla"
 version = "0.8.2"
-source = "git+https://github.com/storytold/craft-libs?rev=3832c47ef68a0e6214f2c1e85f3526b6adcb686e#3832c47ef68a0e6214f2c1e85f3526b6adcb686e"
+source = "git+https://github.com/storytold/craft-libs?rev=531f12d23506401fa773b6e31a12e70d646636eb#531f12d23506401fa773b6e31a12e70d646636eb"
 dependencies = [
  "base64 0.22.1",
  "bumpalo",
@@ -2506,7 +2506,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3039,7 +3039,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3365,8 +3365,8 @@ version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d204abcbdf8e88729306a8d0ca01a79d8a49969fe1f84696909d6dbc4321c1a"
 dependencies = [
- "foldhash 0.2.0",
- "hashbrown 0.17.1",
+ "foldhash 0.1.5",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
@@ -3522,7 +3522,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4314,7 +4314,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
