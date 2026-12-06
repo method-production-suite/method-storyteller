@@ -122,6 +122,9 @@ pub fn open(path: &Path) -> Result<(Script, FileFormat), FileError> {
     if has_extension(path, &["rtf"]) {
         return Ok((import::from_rtf(&bytes)?, FileFormat::Fountain));
     }
+    if has_extension(path, &["docx"]) {
+        return Ok((import::from_docx(&bytes)?, FileFormat::Fountain));
+    }
     if has_extension(path, &["md", "markdown"]) {
         return Ok((import::from_markdown(decode_text(&bytes)?)?, FileFormat::Fountain));
     }
@@ -155,10 +158,10 @@ pub fn open(path: &Path) -> Result<(Script, FileFormat), FileError> {
 }
 
 /// Whether a file is one this app reads but never writes back: it opens as a new, unsaved script,
-/// to be saved in a format of ours. A `.highland` file (a ZIP of Fountain text), RTF and
-/// Markdown.
+/// to be saved in a format of ours. A `.highland` file (a ZIP of Fountain text), a Word
+/// document, RTF and Markdown.
 pub fn is_import(path: &Path) -> bool {
-    has_extension(path, &["highland", "rtf", "md", "markdown"])
+    has_extension(path, &["highland", "docx", "rtf", "md", "markdown"])
 }
 
 fn has_extension(path: &Path, extensions: &[&str]) -> bool {

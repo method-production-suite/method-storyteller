@@ -49,7 +49,7 @@ pub(super) fn file_commands() -> Vec<Command> {
             label: "Open…",
             menu: "File/Open…",
             shortcut: Some("Cmd+O"),
-            params: const { &[param("path", Path, true, "A script: .mstory, .osf, .fountain or .fdx; or one to import: .highland, .rtf or .md")] },
+            params: const { &[param("path", Path, true, "A script: .mstory, .osf, .fountain or .fdx; or one to import: .highland, .docx, .rtf or .md")] },
             enabled: always,
             run: |s, p| {
                 let path = path(p, "path")?;

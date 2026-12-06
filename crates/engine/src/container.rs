@@ -52,6 +52,30 @@ pub fn read_text_bundle(bytes: &[u8]) -> Result<Vec<u8>, String> {
     read_member(bytes, |name| text(name) && !name.contains("__MACOSX")).map(|(document, _, _)| document)
 }
 
+/// Every member of a Word document but its list of contents, which every one has.
+pub(crate) fn read_members(bytes: &[u8]) -> Result<Vec<ArchiveEntry>, String> {
+    read_member(bytes, |name| name == "[Content_Types].xml").map(|(_, others, _)| others)
+}
+
+/// A member's bytes, checked against the size and checksum the archive gives for it.
+pub(crate) fn inflate(entry: &ArchiveEntry) -> Result<Vec<u8>, String> {
+    let damaged = || "the archive is damaged".to_string();
+    let bytes = match entry.method {
+        0 => entry.data.clone(),
+        8 => {
+            let mut out = Vec::new();
+            let limit = u64::from(entry.size).min(MAX_INPUT_BYTES as u64).saturating_add(1);
+            flate2::read::DeflateDecoder::new(entry.data.as_slice()).take(limit).read_to_end(&mut out).map_err(|_| damaged())?;
+            out
+        }
+        _ => return Err("the archive uses a compression method this app cannot read".into()),
+    };
+    if u32::try_from(bytes.len()) != Ok(entry.size) || crc32fast::hash(&bytes) != entry.crc32 {
+        return Err(damaged());
+    }
+    Ok(bytes)
+}
+
 /// The first member `wanted` names, inflated, the other members, and the member's name.
 fn read_member(bytes: &[u8], wanted: impl Fn(&str) -> bool) -> Result<(Vec<u8>, Vec<ArchiveEntry>, String), String> {
     let damaged = || "the archive is damaged".to_string();

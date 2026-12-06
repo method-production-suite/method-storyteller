@@ -2,7 +2,7 @@
 
 //! Every kind of file the app opens, damaged at random: opening it either works or says why,
 //! and never panics or runs away. Byte flips, cuts, insertions and repeated runs reach the ZIP
-//! headers of `.mstory`, `.fadein` and `.highland` files as well as the XML and the text.
+//! headers of `.mstory`, `.fadein`, `.highland` and `.docx` files as well as the XML and the text.
 
 use std::io::Write;
 use std::path::Path;
@@ -82,7 +82,24 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
         ("highland", stored_zip("Pilot.textbundle/text.fountain", source.as_bytes())),
         ("md", source.as_bytes().to_vec()),
         ("rtf", rtf_of(source)),
+        ("docx", docx_of(source)),
     ]
+}
+
+/// `text` as a Word document, a paragraph per line.
+fn docx_of(text: &str) -> Vec<u8> {
+    let member = |name: &str, text: String| {
+        let data = text.into_bytes();
+        storyteller_core::ArchiveEntry { name: name.into(), method: 0, crc32: crc32fast::hash(&data), size: data.len() as u32, data }
+    };
+    let escaped = text.replace('&', "&amp;").replace('<', "&lt;");
+    let body: String = escaped.lines().map(|line| format!("<w:p><w:r><w:t>{line}</w:t></w:r></w:p>")).collect();
+    let members = [
+        member("[Content_Types].xml", "<Types/>".into()),
+        member("_rels/.rels", "<Relationships><Relationship Type=\"x/officeDocument\" Target=\"word/document.xml\"/></Relationships>".into()),
+        member("word/document.xml", format!("<w:document xmlns:w=\"w\"><w:body>{body}</w:body></w:document>")),
+    ];
+    storyteller_engine::container::write_document(b"", &members).unwrap()
 }
 
 /// `text` as an RTF file, a paragraph per line, with a little formatting and a table.
@@ -164,7 +181,7 @@ fn oversize_imports_are_refused_not_cut_short() {
     rtf.resize(limit + 10, b'a');
     rtf.push(b'}');
     let md = "word ".repeat(limit / 5 + 10).into_bytes();
-    for (extension, bytes) in [("rtf", rtf), ("md", md)] {
+    for (extension, bytes) in [("docx", rtf.clone()), ("rtf", rtf), ("md", md)] {
         let path = dir.path().join(format!("big.{extension}"));
         std::fs::write(&path, &bytes).unwrap();
         let error = files::open(&path).err().unwrap_or_else(|| panic!("an oversize .{extension} is refused"));

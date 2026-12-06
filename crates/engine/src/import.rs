@@ -1,8 +1,9 @@
-//! Scripts typed in a word processor or a text editor: RTF (`craft-rtf`) and Markdown
-//! (`craft-markdown`), read into paragraphs and typed here as screenplay elements.
+//! Scripts typed in a word processor or a text editor: RTF (`craft-rtf`), Markdown
+//! (`craft-markdown`) and Word documents ([`docx`]), read into paragraphs and typed here as
+//! screenplay elements.
 //!
-//! A paragraph's type comes from its layout where the file has one: an RTF script set up in a
-//! word processor indents dialogue, parentheticals and cues by the usual amounts and sets
+//! A paragraph's type comes from its style where that names one (Word), or from its layout where
+//! the file has one: a script set up in a word processor indents dialogue, parentheticals and cues by the usual amounts and sets
 //! transitions to the right. Without indents it comes from the paragraph's shape, the way
 //! Fountain reads plain text: a line starting `INT.` or `EXT.` is a scene heading, an
 //! upper-case name followed by more text in the same block is a cue, the text under it is
@@ -12,6 +13,9 @@
 //! No text is ever left out: a guess can only change a paragraph's type. A file over the size
 //! limit, or one that would make more elements than a script may hold, is refused whole, as the
 //! other formats are, never imported in part.
+
+mod docx;
+pub use docx::from_docx;
 
 use storyteller_core::{CoreError, Element, ElementKind, MAX_ELEMENTS, MAX_INPUT_BYTES, Script, fountain, inline};
 
@@ -29,6 +33,8 @@ struct Para {
     /// A later line of the same source paragraph (a line break, not a new paragraph): action
     /// or dialogue continues in the same element, as in Fountain.
     joined: bool,
+    /// The type its style names.
+    kind: Option<ElementKind>,
 }
 
 /// One block of paragraphs with no empty paragraph between them.
@@ -71,19 +77,50 @@ pub fn from_rtf(bytes: &[u8]) -> Result<Script, CoreError> {
             right: para.align == Some(craft_rtf::Align::Right),
             ..Para::default()
         };
-        let mut joined = false;
-        for line in lines {
-            let text = inline::write(&line).trim().to_string();
-            if inline::plain(&text).trim().is_empty() {
-                blocks.push(Vec::new());
-                joined = false;
-            } else if let Some(block) = blocks.last_mut() {
-                block.push(Para { text, joined, ..shape.clone() });
-                joined = true;
-            }
-        }
+        add_lines(&mut blocks, lines, &shape);
     }
     script(blocks)
+}
+
+/// Adds a paragraph's lines to the blocks; a blank line starts a new block.
+fn add_lines(blocks: &mut Vec<Block>, lines: Vec<Vec<inline::Run>>, shape: &Para) {
+    let mut joined = false;
+    for line in lines {
+        let text = markup(line);
+        if text.is_empty() {
+            if blocks.last().is_some_and(|block| !block.is_empty()) {
+                blocks.push(Vec::new());
+            }
+            joined = false;
+        } else if let Some(block) = blocks.last_mut() {
+            block.push(Para { text, joined, ..shape.clone() });
+            joined = true;
+        }
+    }
+}
+
+/// A line's runs as Fountain markup, runs of one style joined. Where styles meet in a way the
+/// markup cannot say, the words come without them rather than with stray marks.
+fn markup(line: Vec<inline::Run>) -> String {
+    let mut runs: Vec<inline::Run> = Vec::new();
+    for mut run in line {
+        run.text = run.text.replace('\t', " ");
+        match runs.last_mut() {
+            Some(last) if !last.note && !run.note && last.style == run.style => last.text.push_str(&run.text),
+            _ if run.text.is_empty() => {}
+            _ => runs.push(run),
+        }
+    }
+    let said: String = runs.iter().filter(|r| !r.note).map(|r| r.text.as_str()).collect();
+    let text = inline::write(&runs);
+    let text = if inline::plain(&text) == said {
+        text
+    } else {
+        runs.iter_mut().for_each(|run| run.style = inline::Style::default());
+        inline::write(&runs)
+    };
+    // Spaces alone are a blank line, whatever style they are in.
+    if said.trim().is_empty() && !runs.iter().any(|run| run.note) { String::new() } else { text.trim().to_string() }
 }
 
 /// Read Markdown text as a script. Blocks are split at blank lines here, not by the Markdown
@@ -163,7 +200,11 @@ fn script(blocks: Vec<Block>) -> Result<Script, CoreError> {
         let mut speaking = false;
         for (n, para) in block.iter().enumerate() {
             let more = n + 1 < block.len();
-            let kind = if indented { by_layout(para, speaking) } else { by_shape(para, speaking, more) };
+            let kind = match para.kind {
+                Some(kind) => kind,
+                None if indented => by_layout(para, speaking),
+                None => by_shape(para, speaking, more),
+            };
             speaking = matches!(kind, ElementKind::Character | ElementKind::Parenthetical | ElementKind::Dialogue);
             if let Some(last) = elements
                 .last_mut()
@@ -208,6 +249,8 @@ fn by_layout(para: &Para, speaking: bool) -> ElementKind {
     let indent = para.indent.unwrap_or(0);
     if fountain::is_scene_heading(plain) {
         ElementKind::SceneHeading
+    } else if para.heading.is_some() {
+        ElementKind::Section
     } else if para.right || indent >= TRANSITION_FROM || fountain::is_transition(plain) {
         ElementKind::Transition
     } else if para.centred {
@@ -343,6 +386,13 @@ mod tests {
                 (ElementKind::Transition, "DISSOLVE TO:"),
             ]
         );
+    }
+
+    #[test]
+    fn a_line_that_is_only_a_note_is_kept() {
+        let script = from_rtf(br"{\rtf1 One.\par [[check this]]\par Two.\par}").unwrap();
+        let all: String = script.elements.iter().map(|e| e.text.clone()).collect::<Vec<_>>().join(" ");
+        assert!(all.contains("[[check this]]"), "{all}");
     }
 
     #[test]

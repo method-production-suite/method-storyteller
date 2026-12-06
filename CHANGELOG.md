@@ -7,10 +7,10 @@ for its own version in Help > What's New, once after an update.
 
 ### Added
 
-- File > Open imports scripts from RTF and Markdown files. Each paragraph becomes a scene
+- File > Open imports scripts from Word (`.docx`), RTF and Markdown files. Each paragraph becomes a scene
   heading, action, character, dialogue or another element by its layout or its shape, and bold,
   italic and underline are kept. The imported script opens unsaved; Save asks where to keep it.
-  From a word processor, save the script as RTF first.
+  Comments, footnotes and running headers in a Word script become script notes.
 - Breakdown tags: Production > Tag As… tags words, or a whole scene, as an element a production
   needs (a prop, a costume, twelve extras) in a category. Scene Properties lists each scene's
   breakdown, and File > Export for Method Schedule… sends it with the scenes. Earlier versions
