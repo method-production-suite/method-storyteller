@@ -172,6 +172,35 @@ fn a_text_box_comes_in_once() {
 }
 
 #[test]
+fn only_the_first_choice_with_words_comes_in() {
+    let choice = |text: &str| format!("<mc:Choice><w:t>{text}</w:t></mc:Choice>");
+    let body = format!(
+        "<w:p><w:r><mc:AlternateContent>{}{}{}<mc:Fallback><w:t>four</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>",
+        choice(""),
+        choice("two"),
+        choice("three")
+    );
+    assert_eq!(texts(&body, &[]), ["two"]);
+}
+
+#[test]
+fn hidden_text_is_a_note() {
+    let run = |props: &str, text: &str| format!("<w:r><w:rPr>{props}</w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r>");
+    let body = format!(
+        "<w:p>{}</w:p>",
+        [
+            run("", "Rain. "),
+            run("<w:vanish/>", "not "),
+            run("<w:vanish/><w:b/>", "yet"),
+            run("<w:vanish w:val=\"0\"/>", " Wind."),
+            run("<w:vanish/>", " ")
+        ]
+        .concat()
+    );
+    assert_eq!(texts(&body, &[]), ["Rain. [[not yet]] Wind."]);
+}
+
+#[test]
 fn words_outside_the_text_come_in_as_notes() {
     let notes = "<w:footnote w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:id=\"2\"><w:p><w:r><w:t>See</w:t></w:r></w:p><w:p><w:r><w:t>map [a]]</w:t></w:r></w:p></w:footnote>";
     let comments = "<w:comment w:id=\"2\" w:author=\"A. Writer\"><w:p><w:r><w:t>Louder?</w:t></w:r></w:p></w:comment><w:comment w:id=\"3\"><w:p><w:r><w:t>Adrift.</w:t></w:r></w:p></w:comment>";
@@ -237,6 +266,33 @@ fn hostile_documents_stay_bounded() {
     let comment = format!("<w:comment w:id=\"1\"><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:comment>", "x".repeat(100_000));
     let pointing = format!("<w:p><w:r><w:t>a</w:t>{}</w:r></w:p>", "<w:commentReference w:id=\"1\"/>".repeat(50_000));
     assert!(texts(&pointing, &[("comments", &comment)])[0].len() < 100_100);
+    // A long id, which every paragraph or line that names it would look up again.
+    let long = "i".repeat(1_000_000);
+    for body in [
+        format!("<w:p><w:pPr><w:pStyle w:val=\"{long}\"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p>"),
+        format!("<w:p><w:r><w:rPr><w:rStyle w:val=\"{long}\"/></w:rPr>{}</w:r></w:p>", "<w:t>a</w:t><w:br/>".repeat(5000)),
+    ] {
+        assert!(reason(&docx(&body, &[])).contains("too long"));
+    }
+    let comments = format!("<w:comment w:id=\"{long}\">{}</w:comment>", "<w:p><w:r><w:t>a</w:t></w:r></w:p>".repeat(5000));
+    assert!(reason(&docx(&p("", "a"), &[("comments", &comments)])).contains("too long"));
+    let based = format!("<w:style w:styleId=\"{long}\"/>");
+    assert!(reason(&docx(&p("", "a"), &[("styles", &based)])).contains("too long"));
+    // A long style name every other style is based on.
+    let named = format!("<w:style w:styleId=\"a\"><w:name w:val=\"{long}\"/></w:style>");
+    let styles: String = (0..20_000).map(|n| format!("<w:style w:styleId=\"s{n}\"><w:basedOn w:val=\"a\"/></w:style>")).collect();
+    assert_eq!(texts(&p("", "a"), &[("styles", &(named + &styles))]), ["a"]);
+    // One header named ten thousand times is read once.
+    let words = p("", &"word ".repeat(20_000));
+    let mut members = container::read_members(&docx(&p("", "a"), &[("header", &words)])).unwrap();
+    let relation = format!("<Relationship Type=\"{OFFICE}/header\" Target=\"header0.xml\"/>");
+    members.retain(|m| m.name != "word/_rels/document.xml.rels");
+    members.push(member("word/_rels/document.xml.rels", &format!("<Relationships>{}</Relationships>", relation.repeat(10_000))));
+    members.push(member("[Content_Types].xml", "<Types/>"));
+    assert_eq!(from_docx(&container::write_document(b"", &members).unwrap()).unwrap().elements.len(), 2);
+    // Lines past counting.
+    let lines = format!("<w:p><w:r>{}</w:r></w:p>", "<w:t>a</w:t><w:br/>".repeat(MAX_PIECES / 2 + 1));
+    assert!(matches!(from_docx(&docx(&lines, &[])), Err(FileError::Format(CoreError::TooManyElements))));
     assert!(started.elapsed() < std::time::Duration::from_secs(30), "{:?}", started.elapsed());
 }
 

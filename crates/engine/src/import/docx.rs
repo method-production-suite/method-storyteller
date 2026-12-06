@@ -4,15 +4,16 @@
 //! The document is read as it reads in Word: tracked insertions are in, tracked deletions are
 //! out, and text Word shows in capitals comes in capitals. Text boxes, tables and content
 //! controls come in where they stand. Words outside the text come in as script notes, which
-//! never print: footnotes, endnotes and comments where they are marked, running headers and
-//! footers at the top. Pictures, charts, diagrams and automatic list numbers hold no text of the
-//! script and are left out.
+//! never print: footnotes, endnotes and comments where they are marked, hidden text where it
+//! stands, running headers and footers at the top. Pictures, charts, diagrams and automatic list
+//! numbers hold no text of the script and are left out.
 //!
 //! A file that is damaged, over a limit, protected by a password, or made of other documents is
 //! refused whole: every member read is checked against its size and checksum, and the XML must
 //! be complete.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
@@ -27,6 +28,10 @@ use crate::files::FileError;
 const MAX_DEPTH: usize = 256;
 /// The longest chain of styles based on styles followed.
 const MAX_BASED_ON: usize = 32;
+/// The longest id or style name taken: Word's own stop at 253 characters.
+const MAX_ID: usize = 255;
+/// The most pieces of text read from one part.
+const MAX_PIECES: usize = 1_000_000;
 /// A tab stop and a typed space, in twips: how far a line pushed over with them is indented.
 const TAB: i32 = 720;
 const SPACE: i32 = 144;
@@ -69,7 +74,9 @@ pub fn from_docx(bytes: &[u8]) -> Result<Script, FileError> {
     }
     let mut running = BTreeSet::new();
     for (kind, label) in [("header", "Header"), ("footer", "Footer")] {
-        for relation in relations.iter().filter(|r| r.kind == kind) {
+        let mut seen = BTreeSet::new();
+        // Each part once, however many times it is named.
+        for relation in relations.iter().filter(|r| r.kind == kind && seen.insert(r.target.to_ascii_lowercase())) {
             let words: Vec<String> = read_part(&archive.text(&relation.target)?, &mut BTreeMap::new())?.paras.iter().map(ReadPara::words).collect();
             let words = words.join(" ");
             // A page number alone is not words.
@@ -228,6 +235,15 @@ fn get<'a>(attributes: &'a Attributes, name: &str) -> Option<&'a str> {
     attributes.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
 }
 
+/// An id, shared by everything that names it. A long one is refused: no real document has one,
+/// and it would be looked up over and over.
+fn id(attributes: &Attributes, name: &str) -> Result<Option<Rc<str>>, FileError> {
+    match get(attributes, name) {
+        Some(id) if id.len() > MAX_ID => Err(damaged("an id that is too long")),
+        id => Ok(id.map(Rc::from)),
+    }
+}
+
 /// An on-or-off property: on when it is there, unless it says otherwise.
 fn on(attributes: &Attributes) -> bool {
     !matches!(get(attributes, "val"), Some("0" | "false" | "off" | "none"))
@@ -265,6 +281,7 @@ struct Props {
     italic: Option<bool>,
     underline: Option<bool>,
     caps: Option<bool>,
+    hidden: Option<bool>,
 }
 
 impl Props {
@@ -291,6 +308,7 @@ impl Props {
             "i" => self.italic = Some(on(attributes)),
             "u" => self.underline = Some(on(attributes)),
             "caps" => self.caps = Some(on(attributes)),
+            "vanish" => self.hidden = Some(on(attributes)),
             _ => {}
         }
     }
@@ -306,6 +324,7 @@ impl Props {
             italic: self.italic.or(base.italic),
             underline: self.underline.or(base.underline),
             caps: self.caps.or(base.caps),
+            hidden: self.hidden.or(base.hidden),
         }
     }
 }
@@ -328,8 +347,9 @@ fn kind_named(style: &str) -> Option<ElementKind> {
 
 #[derive(Clone, Debug, Default)]
 struct RawStyle {
-    name: String,
-    based_on: Option<String>,
+    /// The type its own name gives.
+    kind: Option<ElementKind>,
+    based_on: Option<Rc<str>>,
     props: Props,
 }
 
@@ -342,26 +362,27 @@ struct DocStyle {
 
 #[derive(Debug, Default)]
 struct Styles {
-    by_id: HashMap<String, DocStyle>,
+    by_id: HashMap<Rc<str>, DocStyle>,
     /// The style of a paragraph that names none.
-    paragraph: Option<String>,
+    paragraph: Option<Rc<str>>,
     defaults: Props,
 }
 
 fn read_styles(xml: &str) -> Result<Styles, FileError> {
-    let mut raw: HashMap<String, RawStyle> = HashMap::new();
+    let mut raw: HashMap<Rc<str>, RawStyle> = HashMap::new();
     let mut styles = Styles::default();
-    let mut current: Option<(String, RawStyle)> = None;
+    let mut current: Option<(Rc<str>, RawStyle)> = None;
     walk(xml, |at, stack| {
         let parent = stack.last().map(String::as_str).unwrap_or_default();
         let above = stack.iter().rev().nth(1).map(String::as_str).unwrap_or_default();
         match at {
             At::Open("style", attributes) => {
-                let id = get(attributes, "styleId").unwrap_or_default().to_string();
+                let id = id(attributes, "styleId")?.unwrap_or_default();
                 if get(attributes, "type") == Some("paragraph") && get(attributes, "default").is_some_and(|v| v == "1" || v == "true") {
                     styles.paragraph = Some(id.clone());
                 }
-                current = Some((id, RawStyle::default()));
+                let kind = kind_named(&id);
+                current = Some((id, RawStyle { kind, ..RawStyle::default() }));
             }
             At::Close("style") => {
                 if let Some((id, style)) = current.take() {
@@ -370,8 +391,8 @@ fn read_styles(xml: &str) -> Result<Styles, FileError> {
             }
             At::Open(tag, attributes) => match (&mut current, parent) {
                 (Some((_, style)), "style") => match tag {
-                    "name" => style.name = get(attributes, "val").unwrap_or_default().to_string(),
-                    "basedOn" => style.based_on = get(attributes, "val").map(str::to_string),
+                    "name" => style.kind = get(attributes, "val").filter(|name| name.len() <= MAX_ID).and_then(kind_named).or(style.kind),
+                    "basedOn" => style.based_on = id(attributes, "val")?,
                     _ => {}
                 },
                 // Not a table style's parts (`tblStylePr`), which have properties of their own.
@@ -387,9 +408,9 @@ fn read_styles(xml: &str) -> Result<Styles, FileError> {
         let mut style = DocStyle::default();
         let mut next = Some(id);
         for _ in 0..MAX_BASED_ON {
-            let Some((id, base)) = next.and_then(|id| Some((id, raw.get(id)?))) else { break };
+            let Some(base) = next.and_then(|id| raw.get(id)) else { break };
             style.props = std::mem::take(&mut style.props).over(&base.props);
-            style.kind = style.kind.or_else(|| kind_named(&base.name)).or_else(|| kind_named(id));
+            style.kind = style.kind.or(base.kind);
             next = base.based_on.as_ref();
         }
         styles.by_id.insert(id.clone(), style);
@@ -402,7 +423,7 @@ fn read_styles(xml: &str) -> Result<Styles, FileError> {
 struct ReadRun {
     text: String,
     props: Props,
-    style: Option<String>,
+    style: Option<Rc<str>>,
     note: bool,
 }
 
@@ -410,12 +431,12 @@ struct ReadRun {
 #[derive(Clone, Debug, Default)]
 struct ReadPara {
     lines: Vec<Vec<ReadRun>>,
-    style: Option<String>,
+    style: Option<Rc<str>>,
     props: Props,
     /// The footnote, endnote or comment it is in, by id.
-    item: Option<String>,
+    item: Option<Rc<str>>,
     /// The properties and style of the run being read.
-    run: (Props, Option<String>),
+    run: (Props, Option<Rc<str>>),
     /// The last run in `lines` is the one being read, so more of it goes there.
     same_run: bool,
 }
@@ -479,24 +500,51 @@ impl Styles {
             kind: style.kind,
             ..Para::default()
         };
-        let lines = para.lines.into_iter().map(|line| line.into_iter().map(|run| self.run(run, &style.props)).collect()).collect();
+        let lines = para.lines.into_iter().map(|line| self.line(line, &style.props)).collect();
         (lines, shape)
     }
 
-    fn run(&self, run: ReadRun, paragraph: &Props) -> Run {
-        if run.note {
-            return note(&run.text);
+    /// A line's runs. Hidden words, which Word does not show, become a note.
+    fn line(&self, line: Vec<ReadRun>, paragraph: &Props) -> Vec<Run> {
+        let mut out = Vec::new();
+        let mut hidden = String::new();
+        let reveal = |hidden: &mut String, out: &mut Vec<Run>| {
+            let words = std::mem::take(hidden);
+            if !words.trim().is_empty() {
+                out.push(note(&words));
+            }
+        };
+        for run in line {
+            if run.note {
+                reveal(&mut hidden, &mut out);
+                out.push(note(&run.text));
+                continue;
+            }
+            match self.run(run, paragraph) {
+                (run, true) => hidden.push_str(&run.text),
+                (run, false) => {
+                    reveal(&mut hidden, &mut out);
+                    out.push(run);
+                }
+            }
         }
+        reveal(&mut hidden, &mut out);
+        out
+    }
+
+    /// A run in its style, and whether it is hidden.
+    fn run(&self, run: ReadRun, paragraph: &Props) -> (Run, bool) {
         let character = run.style.as_ref().and_then(|id| self.by_id.get(id)).map(|s| s.props.clone()).unwrap_or_default();
-        // Bold, italic and capitals in a character style turn the paragraph style's off.
+        // Bold, italic, capitals and hiding in a character style turn the paragraph style's off.
         let toggled = |own: Option<bool>, character: Option<bool>, paragraph: Option<bool>, default: Option<bool>| {
             own.unwrap_or(default == Some(true) || (character == Some(true)) != (paragraph == Some(true)))
         };
         let of = |pick: fn(&Props) -> Option<bool>| toggled(pick(&run.props), pick(&character), pick(paragraph), pick(&self.defaults));
         let underline = run.props.underline.or(character.underline).or(paragraph.underline).or(self.defaults.underline) == Some(true);
         let style = Style { bold: of(|p| p.bold), italic: of(|p| p.italic), underline };
-        let text = if of(|p| p.caps) { run.text.to_uppercase() } else { run.text };
-        Run { text, style, note: false, revised: None }
+        let (caps, hidden) = (of(|p| p.caps), of(|p| p.hidden));
+        let text = if caps { run.text.to_uppercase() } else { run.text };
+        (Run { text, style, note: false, revised: None }, hidden)
     }
 }
 
@@ -532,11 +580,12 @@ fn passed_over(tag: &str) -> bool {
 
 /// Reads the paragraphs of a part, putting each note its text points to where it points, and
 /// taking it out of `notes`.
-fn read_part(xml: &str, notes: &mut BTreeMap<(&'static str, String), String>) -> Result<Part, FileError> {
+fn read_part(xml: &str, notes: &mut BTreeMap<(&'static str, Rc<str>), String>) -> Result<Part, FileError> {
     let mut part = Part::default();
     // Paragraphs being read: a text box's are inside the one it is anchored to.
     let mut open: Vec<ReadPara> = Vec::new();
-    let mut item: Option<String> = None;
+    let mut item: Option<Rc<str>> = None;
+    let mut pieces = 0usize;
     // How deep the element being passed over is.
     let mut skip: Option<usize> = None;
     // Characters read so far, and how many there were as each choice of contents began.
@@ -557,17 +606,17 @@ fn read_part(xml: &str, notes: &mut BTreeMap<(&'static str, String), String>) ->
                 if depth == 0 {
                     part.root = tag.to_string();
                 }
-                // The same contents written two ways for older readers: the second only when
-                // the first had no text.
-                let second_way = tag == "Fallback" && choices.last().is_some_and(|before| read > *before);
-                if passed_over(tag) || second_way {
+                // The same contents written more than one way, for older readers: a later way only
+                // when the ones before had no text.
+                let another_way = parent == "AlternateContent" && choices.last().is_some_and(|before| read > *before);
+                if passed_over(tag) || another_way {
                     skip = Some(depth);
                     return Ok(());
                 }
                 match tag {
                     "altChunk" | "subDoc" => return Err(refused("part of it is kept in another document; save it from Word as one document")),
                     "AlternateContent" => choices.push(read),
-                    "footnote" | "endnote" | "comment" => item = get(attributes, "id").map(str::to_string),
+                    "footnote" | "endnote" | "comment" => item = id(attributes, "id")?,
                     "p" => open.push(ReadPara { item: item.clone(), ..ReadPara::default() }),
                     "r" => {
                         if let Some(para) = open.last_mut() {
@@ -578,9 +627,15 @@ fn read_part(xml: &str, notes: &mut BTreeMap<(&'static str, String), String>) ->
                     _ => {}
                 }
                 let Some(para) = open.last_mut() else { return Ok(()) };
+                if parent == "r" {
+                    pieces += 1;
+                    if pieces > MAX_PIECES {
+                        return Err(CoreError::TooManyElements.into());
+                    }
+                }
                 match (tag, parent) {
-                    ("pStyle", "pPr") => para.style = get(attributes, "val").map(str::to_string),
-                    ("rStyle", "rPr") if above == "r" => para.run.1 = get(attributes, "val").map(str::to_string),
+                    ("pStyle", "pPr") => para.style = id(attributes, "val")?,
+                    ("rStyle", "rPr") if above == "r" => para.run.1 = id(attributes, "val")?,
                     (_, "pPr") if above == "p" => para.props.set(tag, attributes),
                     (_, "rPr") if above == "r" => para.run.0.set(tag, attributes),
                     ("tab" | "ptab", "r") => para.push("\t"),
@@ -604,7 +659,7 @@ fn read_part(xml: &str, notes: &mut BTreeMap<(&'static str, String), String>) ->
                             _ => "comment",
                         };
                         // Each note once, however often it is pointed to.
-                        if let Some(text) = get(attributes, "id").and_then(|id| notes.remove(&(kind, id.to_string()))) {
+                        if let Some(text) = id(attributes, "id")?.and_then(|id| notes.remove(&(kind, id))) {
                             para.push_note(text);
                         }
                     }
