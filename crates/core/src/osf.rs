@@ -157,7 +157,8 @@ fn breakdown_xml(breakdown: &crate::breakdown::Breakdown) -> String {
 /// looked for in the paragraph, and a tag whose words are gone stays on the paragraph, tied to
 /// none of its words.
 fn read_tag(attributes: &[(String, String)], plain: &str) -> Option<crate::breakdown::Tag> {
-    let element = get(attributes, "element").map(str::trim).filter(|e| !e.is_empty())?.to_string();
+    // As written, like the element's own id, so a renewed id's tags still find it.
+    let element = get(attributes, "element").filter(|e| !e.is_empty())?.to_string();
     let number = |name: &str| get(attributes, name).and_then(|v| v.parse::<u32>().ok());
     let words = get(attributes, "text").unwrap_or_default();
     let chars: Vec<char> = plain.chars().collect();

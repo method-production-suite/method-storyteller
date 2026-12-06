@@ -144,3 +144,15 @@ fn an_id_method_schedule_would_refuse_is_renewed_and_its_tags_follow() {
         !storyteller_core::breakdown::valid_id("") && !storyteller_core::breakdown::valid_id("a b") && !storyteller_core::breakdown::valid_id("é")
     );
 }
+
+#[test]
+fn an_id_with_spaces_is_renewed_without_landing_its_tags_on_another() {
+    // " e1" is a different id from e1 (Lantern), and is renewed with its tag following it.
+    let text = osf::write(&tagged()).replace("id=\"e2\"", "id=\" e1\"").replace("element=\"e2\"", "element=\" e1\"");
+    let back = osf::parse(&text).unwrap();
+    let coat = back.breakdown.find("Wardrobe", "Oilskin coat").unwrap();
+    assert_eq!(coat.id, "e5");
+    let action = back.elements.iter().find(|e| e.text.starts_with("Mara")).unwrap();
+    assert_eq!(action.tags[0].element, "e1", "the lantern's tag is untouched");
+    assert_eq!(action.tags[1], Tag { element: "e5".into(), range: Some((31, 35)) }, "the coat's tag follows its element");
+}
