@@ -375,9 +375,10 @@ and OSF stay ours. In order:
     (`craft-markdown`) as a new, unsaved script, typing each paragraph by its indent where the
     file is laid out as a screenplay and by its shape otherwise; bold, italic and underline
     kept. Twelve packages more in the lock, four of them from crates.io.
-15. **Import from Word** [waiting] S. `craft-docx` brings 40 packages, including a second
-    RustCrypto stack, with no feature to leave out password-protected files (MOrg, 2026-12-05).
-    Until that changes, a Word script is saved as RTF first, as the user guide says.
+15. **Import from Word** [have] S. File > Open imports `.docx`, with a small reader of our own and
+    no new package (the owner, 2026-12-06: nobody has to use craft-libs). Compared with it:
+    `craft-docx` (40 packages) and, of those on crates.io, `docx-rs` (four packages; no limits, and
+    it panics on a damaged archive). Every word comes in or the file is refused.
 16. **Spelling through `craft-proof`**: not now, see SUITE-STANDARDS.md §9 (it embeds word
     lists from a `craft-i18n` checkout at build time, and falls back to another app's
     dictionaries folder). The current checker stays. (Reading `.fdx` through `craft-xml` was
@@ -395,7 +396,7 @@ and OSF stay ours. In order:
 - **Page view** [have] S. A paragraph or speech the page breaks inside continues on the next
   sheet at the line the page starts with, with the page's (MORE) and continued cue drawn faint;
   draft view shows a page-break mark between those lines.
-- **Imports** [partial] S each. `.highland`, RTF and Markdown [have]; Word waits (item 15). PDF
+- **Imports** [partial] S each. `.highland`, Word, RTF and Markdown [have]. PDF
   waits on Method Reader's PDF-to-script code moving into method-libs (MOrg with Method Reader).
   `.celtx` waits on a saved file to read, since there is no public description of it.
 - **Stored autocomplete lists** [have] M. Lists kept in the document, learned on save, editable;

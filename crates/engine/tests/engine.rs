@@ -1065,7 +1065,7 @@ fn a_highland_file_imports_as_a_new_unsaved_script() {
 }
 
 #[test]
-fn rtf_and_markdown_files_import_as_new_unsaved_scripts() {
+fn word_rtf_and_markdown_files_import_as_new_unsaved_scripts() {
     let registry = Registry::new();
     let dir = tempfile::tempdir().unwrap();
     let rtf = r"{\rtf1\ansi\deff0 {\fonttbl{\f0 Courier;}}
@@ -1087,6 +1087,29 @@ fn rtf_and_markdown_files_import_as_new_unsaved_scripts() {
         assert!(s.path.is_none(), "{name}: nothing writes back to it");
         assert!(s.dirty, "{name}: so closing it asks");
     }
+    // The same from Word.
+    let member = |name: &str, text: &str| storyteller_core::ArchiveEntry {
+        name: name.into(),
+        method: 0,
+        crc32: crc32fast::hash(text.as_bytes()),
+        size: text.len() as u32,
+        data: text.as_bytes().to_vec(),
+    };
+    let lines = ["INT. HUT - DAY", "", "NORA"].map(|t| format!("<w:p><w:r><w:t>{t}</w:t></w:r></w:p>")).concat();
+    let said = "<w:p><w:r><w:t xml:space=\"preserve\">It </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>held</w:t></w:r><w:r><w:t>.</w:t></w:r></w:p>";
+    let members = [
+        member("[Content_Types].xml", "<Types/>"),
+        member("_rels/.rels", "<Relationships><Relationship Type=\"x/officeDocument\" Target=\"/word/document.xml\"/></Relationships>"),
+        member("word/document.xml", &format!("<w:document xmlns:w=\"w\"><w:body>{lines}{said}</w:body></w:document>")),
+    ];
+    let path = dir.path().join("Pilot.docx");
+    std::fs::write(&path, storyteller_engine::container::write_document(b"", &members).unwrap()).unwrap();
+    let mut s = Session::default();
+    let opened = registry.run("file.open", &mut s, json!({ "path": path }).as_object().unwrap()).unwrap();
+    assert!(opened.message.unwrap().starts_with("Imported 3 elements"));
+    assert_eq!(kinds(&s), [K::SceneHeading, K::Character, K::Dialogue]);
+    assert_eq!(s.script.elements[2].text, "It *held*.");
+    assert!(s.path.is_none() && s.dirty, "nothing writes back to it");
     // A file named .rtf that is not RTF says so, and leaves the script open as it was.
     let path = dir.path().join("Plain.rtf");
     std::fs::write(&path, "INT. HUT - DAY").unwrap();

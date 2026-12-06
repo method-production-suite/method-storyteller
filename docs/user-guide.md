@@ -13,11 +13,15 @@ and it shows as `INT. KITCHEN - NIGHT`. Press Enter to write action under it.
 To open a script you already have, choose File > Open (⌘O). Method Storyteller opens Fountain
 (`.fountain`, `.spmd`, `.txt`), Open Screenplay Format (`.osf`), `.fadein` and `.fdx` files.
 
-It also imports scripts typed elsewhere: Highland (`.highland`), RTF (`.rtf`) and Markdown
-(`.md`). Each paragraph becomes an element by its layout or its shape: `INT.` and `EXT.` lines
+It also imports scripts typed elsewhere: Word (`.docx`), RTF (`.rtf`), Markdown (`.md`)
+and Highland (`.highland`). Each paragraph becomes an element by its layout or its shape: `INT.` and `EXT.` lines
 become scene headings, a name in capitals with text under it a character and dialogue, and so
 on. Bold, italic and underline are kept. An imported script opens unsaved, and Save asks where
-to keep it. From a word processor, save the script as RTF first.
+to keep it.
+
+A Word script comes in as it reads in Word, with tracked changes taken as accepted. Comments,
+footnotes, and running headers and footers become script notes, which never print. Pictures,
+charts and automatic list numbers are left out. Take the password off a protected file first.
 
 ## Write without formatting by hand
 

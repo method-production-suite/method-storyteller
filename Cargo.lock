@@ -3538,6 +3538,7 @@ dependencies = [
  "craft-rtf",
  "crc32fast",
  "flate2",
+ "quick-xml 0.42.0",
  "serde",
  "serde_json",
  "spellbook",
