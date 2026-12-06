@@ -121,7 +121,7 @@ fn gallery() {
     let script = root.join("examples/field-station.fountain");
     // One shot by name, when only that one is wanted.
     let only = std::env::var("STORYTELLER_GALLERY_ONLY").ok();
-    let states: [(&str, &[&str]); 35] = [
+    let states: [(&str, &[&str]); 36] = [
         ("autocomplete-lists", &["app.lists"]),
         ("go-to-act", &["app.go_to"]),
         ("go-to-bookmark", &["app.go_to"]),
@@ -136,6 +136,7 @@ fn gallery() {
         ("formatting-marks", &[]),
         ("page-break", &[]),
         ("draft-break", &[]),
+        ("focus", &["view.focus"]),
         ("multi-cam-page", &[]),
         ("open-recent", &[]),
         ("spelling", &["app.spelling"]),

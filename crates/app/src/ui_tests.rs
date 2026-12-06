@@ -1275,3 +1275,30 @@ fn page_view_continues_a_split_speech_on_the_next_sheet() {
     let draft = harness.state().editor.field_rect(speech).expect("drawn");
     assert!(draft.height() < rect.height(), "draft view is shorter");
 }
+
+#[test]
+fn focus_mode_shows_only_the_script_and_any_error() {
+    let (mut harness, _file) = harness("INT. A - DAY\n\nNORA\nHello.\n");
+    harness.state_mut().prefs.update(|p| p.view.navigator = true);
+    harness.run_steps(3);
+    let shows = |harness: &Harness<'static, StorytellerApp>, id: &str| harness.state().automation.find(id).is_some();
+    assert!(shows(&harness, "toolbar.navigator") && shows(&harness, "status.hint") && shows(&harness, "navigator.scene.0"));
+
+    harness.state_mut().queued.push("view.focus".into());
+    harness.run_steps(4);
+    assert!(harness.state().checked("view.focus") == Some(true));
+    for id in ["toolbar.navigator", "toolbar.view.pages", "status.hint", "navigator.scene.0"] {
+        assert!(!shows(&harness, id), "{id} is hidden in focus mode");
+    }
+    assert!(harness.state().prefs.get().view.navigator, "the navigator's own setting is left as it was");
+
+    // An error brings the status bar back, so it is read.
+    harness.state_mut().error = Some("The script could not be saved.".into());
+    harness.run_steps(3);
+    assert!(shows(&harness, "status.hint"), "the status bar shows the error");
+    harness.state_mut().error = None;
+
+    harness.state_mut().queued.push("view.focus".into());
+    harness.run_steps(4);
+    assert!(shows(&harness, "toolbar.navigator") && shows(&harness, "status.hint") && shows(&harness, "navigator.scene.0"));
+}
