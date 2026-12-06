@@ -134,6 +134,12 @@ says otherwise.
     the owner, 2026-11-20: yes, as recommended.** Each launch makes a token and prints it on
     standard error (or takes the launcher's, from `STORYTELLER_CONTROL_TOKEN`); a connection's
     first request is `auth` with it ([control-protocol.md](control-protocol.md)).
+31. **Breakdown tagging** (new, 2026-12-05, MOrg's request). Tag words in the script as
+    elements (props, wardrobe, background…) and send each scene's elements to Method Schedule.
+    Adds to what the `.mstory` file holds (no break: 0.8.0 opens such a file and keeps the tags,
+    though it cannot show or move them), and adds a Storyteller id to Method Schedule's
+    elements. **Recommend: build it**, as [research/breakdown-tagging.md](research/breakdown-tagging.md)
+    sets out, with Method Schedule's answers. Waits on the owner's yes; nothing built yet.
 12. **Rank for `.osf` in the Finder.** **Decided by the owner, 2026-10-18: Default**, like
    `.fountain` and `.fdx`: open formats, so the app claims none of them as their owner.
 

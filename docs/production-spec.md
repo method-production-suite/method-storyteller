@@ -360,7 +360,7 @@ Each scene, in order:
 | `summary` | optional | The scene's summary |
 | `color` | optional | The scene's colour, `#RRGGBB` |
 | `act` | optional | The TV act it is in, such as `ACT ONE` |
-| `tags` | reserved | Production tags, `[{"category", "name"}]`, the shape of Method Schedule's tagged `.fdx` import. Not written in version 1; the name is kept for them |
+| `tags` | reserved | Production tags, `[{"category", "name"}]`, the shape of Method Schedule's tagged `.fdx` import. Not written in version 1; the name is kept for them. The proposed shape, with `id` and `quantity`, is in research/breakdown-tagging.md (decision 31) |
 
 How Method Schedule reads it, for the record: `number` is the sheet's scene number (`index`
 when there is none, and the import says so); `eighths` the page length; `int_ext`, `set` and
