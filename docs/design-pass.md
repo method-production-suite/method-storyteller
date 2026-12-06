@@ -17,7 +17,7 @@ every picture is drawn by the offscreen gallery (`gallery` in `crates/app/src/sc
 | Empty and error states in the family voice | `crates/app/src/messages.rs`, with tests |
 | Scene colours as tokens, 3:1 on the panel in both themes, and the act row in `ink-soft` | `theme::SCENE_COLOURS`, `scene_colours_hold_three_to_one_on_the_panel` |
 | A visible border on text boxes in dialogs | `theme::field`, using `rule-strong` |
-| A gallery of 37 shots in both themes, every surface built so far, including styles as printed and with their marks shown, a speech split by a page break in Page and Draft view, focus mode and the writing goal | `gallery`, writing `gallery/` in the build folder |
+| A gallery of 39 shots in both themes, every surface built so far, including styles as printed and with their marks shown, a speech split by a page break in Page and Draft view, focus mode, the writing goal, and breakdown tagging | `gallery`, writing `gallery/` in the build folder |
 | The contact sheet: every shot, light beside dark, labelled | `gallery/contact-sheet.png`, drawn with the gallery |
 
 ## Left to do

@@ -121,7 +121,7 @@ fn gallery() {
     let script = root.join("examples/field-station.fountain");
     // One shot by name, when only that one is wanted.
     let only = std::env::var("STORYTELLER_GALLERY_ONLY").ok();
-    let states: [(&str, &[&str]); 37] = [
+    let states: [(&str, &[&str]); 39] = [
         ("autocomplete-lists", &["app.lists"]),
         ("go-to-act", &["app.go_to"]),
         ("go-to-bookmark", &["app.go_to"]),
@@ -138,6 +138,8 @@ fn gallery() {
         ("draft-break", &[]),
         ("focus", &["view.focus"]),
         ("writing-goal", &["app.writing_goal"]),
+        ("tag-as", &[]),
+        ("scene-breakdown", &[]),
         ("multi-cam-page", &[]),
         ("open-recent", &[]),
         ("spelling", &["app.spelling"]),
@@ -284,6 +286,46 @@ fn gallery() {
                     harness.get_by_label("File").click();
                     harness.run_steps(3);
                     harness.get_by_label_contains("Open Recent").hover();
+                }
+                "tag-as" | "scene-breakdown" => {
+                    // A few words of the first scene tagged, so their underlines show.
+                    let app = harness.state_mut();
+                    let heading = app.session.script.scene_indices().first().copied().unwrap_or(0);
+                    let mut tag = |index: usize, word: &str, category: &str, name: &str| {
+                        let text = app.session.script.elements.get(index).map(|e| e.text.clone()).unwrap_or_default();
+                        if let Some(start) = text.find(word) {
+                            let request = super::params(&[
+                                ("index", serde_json::json!(index)),
+                                ("start", serde_json::json!(start)),
+                                ("end", serde_json::json!(start + word.len())),
+                                ("category", serde_json::json!(category)),
+                                ("name", serde_json::json!(name)),
+                            ]);
+                            let _ = app.registry.run("tag.add", &mut app.session, &request);
+                        }
+                    };
+                    for index in heading..heading + 8 {
+                        tag(index, "pack", "Wardrobe", "Pack");
+                        tag(index, "paper map", "Hand props", "Paper map");
+                    }
+                    let request = super::params(&[
+                        ("index", serde_json::json!(heading)),
+                        ("category", serde_json::json!("Practical effects")),
+                        ("name", serde_json::json!("Wind machine")),
+                    ]);
+                    let _ = app.registry.run("tag.add", &mut app.session, &request);
+                    if name == "tag-as" {
+                        let road = (heading..heading + 8).find(|&i| app.session.script.elements.get(i).is_some_and(|e| e.text.contains("road")));
+                        if let Some(index) = road {
+                            let at = app.session.script.elements.get(index).and_then(|e| e.text.find("road")).unwrap_or(0) + 1;
+                            app.editor.cursor = None;
+                            app.session.caret = Caret { element: index, offset: at };
+                            app.open_tag_dialog();
+                        }
+                    } else {
+                        app.open_scene_dialog(heading);
+                    }
+                    app.status.clear();
                 }
                 "writing-goal" => {
                     let goal = crate::prefs::WritingGoal { amount: 1000, unit: crate::prefs::GoalUnit::Words };

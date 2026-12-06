@@ -62,7 +62,15 @@ fn stored_zip(member: &str, data: &[u8]) -> Vec<u8> {
 /// One file of each kind the app opens, from a small script.
 fn samples() -> Vec<(&'static str, Vec<u8>)> {
     let source = include_str!("../../core/tests/fixtures/lighthouse.fountain");
-    let script = fountain::parse(source).unwrap();
+    let mut script = fountain::parse(source).unwrap();
+    // Breakdown tags too, so damage reaches our section and the paragraphs' tag elements.
+    let id = script.breakdown.find_or_add("Hand props", "Lamp").unwrap();
+    if let Some(element) = script.elements.iter_mut().find(|e| e.kind == storyteller_core::ElementKind::Action) {
+        element.tags.push(storyteller_core::breakdown::Tag { element: id.clone(), range: Some((0, 3)) });
+    }
+    if let Some(heading) = script.elements.first_mut() {
+        heading.tags.push(storyteller_core::breakdown::Tag { element: id, range: None });
+    }
     let layout = Layout::default();
     let encode = |format| files::encode(&script, format, &layout).unwrap();
     vec![

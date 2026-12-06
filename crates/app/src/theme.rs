@@ -128,6 +128,13 @@ pub fn revised_ink(colour: Option<&str>, paper: Color32) -> Color32 {
     colour.and_then(hex).filter(|&ink| contrast(ink, paper) >= 4.5).unwrap_or(REVISED_INK)
 }
 
+/// The underline under words tagged for the breakdown: the category's colour, part see-through
+/// so it marks the words without competing with them. A category with no colour gets a grey.
+pub fn tag_ink(colour: Option<&str>) -> Color32 {
+    let ink = colour.and_then(hex).unwrap_or(Color32::from_rgb(128, 128, 128));
+    Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), 190)
+}
+
 /// WCAG 2.x contrast ratio.
 pub fn contrast(a: Color32, b: Color32) -> f32 {
     fn channel(c: u8) -> f32 {

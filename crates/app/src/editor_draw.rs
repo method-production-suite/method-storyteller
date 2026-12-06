@@ -185,16 +185,19 @@ pub(super) fn revision_marks(
 
 /// A range of bytes in a paragraph's text, if there is one.
 pub(super) type TextRange = Option<(usize, usize)>;
+/// Ranges of bytes in a paragraph's text, each with a colour.
+pub(super) type InkedRanges = [(usize, usize, Color32)];
 
 /// How one character on screen is drawn: bold, italic and underlined text in Courier Prime's
 /// own faces, notes (and the markup, while it shows) faint; the current find match (or spelling
 /// word) on a rose wash, the selection across paragraphs on `wash`; misspelled words with a thin
-/// red underline; revised text in its set's ink. Ranges are bytes of the stored text.
+/// red underline; revised text in its set's ink; words tagged for the breakdown with a thin
+/// underline in their category's colour. Ranges are bytes of the stored text.
 pub(super) fn char_format(
     c: &ShownChar,
     (marked, spanned, wash): (&TextRange, &TextRange, Color32),
-    misspelled: &[(usize, usize)],
-    revised: &[(usize, usize, Color32)],
+    (misspelled, tagged): (&[(usize, usize)], &InkedRanges),
+    revised: &InkedRanges,
     font: &FontId,
     (color, faint): (Color32, Color32),
 ) -> TextFormat {
@@ -227,6 +230,9 @@ pub(super) fn char_format(
     }
     if spanned.as_ref().is_some_and(inside) {
         format.background = wash;
+    }
+    if let Some(tag) = tagged.iter().find(|&&(s, e, _)| inside(&(s, e))) {
+        format.underline = Stroke::new(1.5, tag.2);
     }
     if misspelled.iter().any(inside) {
         format.underline = Stroke::new(1.5, crate::theme::SPELL_MARK);

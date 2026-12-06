@@ -1,6 +1,7 @@
 # Decision record: breakdown tagging
 
-Status: **for the owner's decision** (decision 31 in the roadmap). Written 2026-12-05 at MOrg's
+Status: **decided by the owner, 2026-12-05: "Yes, build it (Recommended)"**, both file
+additions; built as below (decision 31 in the roadmap). Written 2026-12-05 at MOrg's
 request, with Method Schedule's answers of the same day (section 4).
 
 ## What it is

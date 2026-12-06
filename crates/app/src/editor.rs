@@ -606,6 +606,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, editor: &mut EditorState, automa
                         let marked = editor.highlight.filter(|h| h.0 == index).map(|h| (h.1, h.2));
                         let spanned = editor.span.and_then(|span| span.bytes_in(index, &element.text));
                         let misspelled = editor.misspelled.get(&index).cloned().unwrap_or_default();
+                        let tagged = tagged_bytes(element, &session.script.breakdown, &text);
                         let cursor = editor.cursor.filter(|c| c.index == index);
                         let composing_text = editor.composing.as_ref().filter(|(i, _)| *i == index).map(|(_, t)| t.clone());
                         let composing = composing_text.as_deref().zip(cursor).map(|(t, c)| (c.head, t));
@@ -655,8 +656,9 @@ pub fn show(ui: &mut Ui, session: &mut Session, editor: &mut EditorState, automa
                             advance,
                             gaps,
                         };
-                        let format =
-                            |_: usize, c: &ShownChar| char_format(c, (&marked, &spanned, wash), &misspelled, &revised, &font, (color, faint));
+                        let format = |_: usize, c: &ShownChar| {
+                            char_format(c, (&marked, &spanned, wash), (&misspelled, &tagged), &revised, &font, (color, faint))
+                        };
                         let laid = Arc::new(Laid::new(ui, shown, &geometry, format));
                         ui.advance_cursor_after_rect(laid.rect);
                         let response = ui.interact(laid.rect, id, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::Text);
@@ -848,3 +850,23 @@ mod editor_keys;
 
 use editor_draw::*;
 use editor_keys::*;
+
+/// A paragraph's tagged words as byte ranges of its text, each with its category's colour, light
+/// enough to read through.
+fn tagged_bytes(element: &storyteller_core::Element, breakdown: &storyteller_core::breakdown::Breakdown, text: &str) -> Vec<(usize, usize, Color32)> {
+    if element.tags.is_empty() {
+        return Vec::new();
+    }
+    let printed = inline::printed_bytes(text);
+    element
+        .tags
+        .iter()
+        .filter_map(|tag| {
+            let (from, to) = tag.range?;
+            let start = printed.get(from as usize)?.0;
+            let end = printed.get((to as usize).checked_sub(1)?)?.1;
+            let category = breakdown.element(&tag.element).map(|e| e.category.clone()).unwrap_or_default();
+            Some((start, end, crate::theme::tag_ink(breakdown.colour_of(&category).as_deref())))
+        })
+        .collect()
+}

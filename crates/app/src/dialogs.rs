@@ -597,6 +597,17 @@ impl StorytellerApp {
     pub(super) fn scene_properties_dialog(&mut self, ctx: &egui::Context) {
         let Some(draft) = &mut self.scene_dialog else { return };
         let heading = self.session.script.elements.get(draft.heading).map(|e| e.text.clone()).unwrap_or_default();
+        let breakdown: Vec<(String, String)> = self
+            .session
+            .script
+            .scene_breakdown(draft.heading)
+            .into_iter()
+            .map(|e| {
+                let many = e.quantity.map(|q| format!(" ×{q}")).unwrap_or_default();
+                (e.id.clone(), format!("{}: {}{many}", e.category, e.name))
+            })
+            .collect();
+        let mut untag: Option<String> = None;
         let mut ok = false;
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         egui::Window::new("Scene Properties").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_TOP, [0.0, 120.0]).show(ctx, |ui| {
@@ -639,6 +650,20 @@ impl StorytellerApp {
                     }
                 }
             });
+            ui.label("Breakdown");
+            if breakdown.is_empty() {
+                ui.label(egui::RichText::new("Nothing tagged yet. Select words and choose Production > Tag As….").weak());
+            }
+            for (id, line) in &breakdown {
+                ui.horizontal(|ui| {
+                    ui.label(line);
+                    let remove = ui.small_button("Remove").on_hover_text("Remove its tags from this scene");
+                    self.automation.add(format!("dialog.scene.untag.{id}"), "button", format!("Remove {line}"), &remove);
+                    if remove.clicked() {
+                        untag = Some(id.clone());
+                    }
+                });
+            }
             ui.add_space(theme::SPACE_2);
             ui.horizontal(|ui| {
                 let save = ui.button("OK");
@@ -649,6 +674,15 @@ impl StorytellerApp {
                 close |= cancel.clicked();
             });
         });
+        if let Some(id) = untag {
+            // The element's tags in this scene go, in one Undo step; the element stays listed in
+            // the script for other scenes.
+            let heading = self.scene_dialog.as_ref().map_or(0, |d| d.heading);
+            let target = params(&[("index", json!(heading)), ("id", json!(id)), ("scene", json!(true))]);
+            if let Err(error) = self.registry.run("tag.remove", &mut self.session, &target) {
+                self.status = sentence(&error.to_string());
+            }
+        }
         if ok && let Some(draft) = self.scene_dialog.take() {
             let target = params(&[
                 ("index", json!(draft.heading)),

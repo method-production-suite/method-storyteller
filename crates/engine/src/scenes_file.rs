@@ -64,6 +64,18 @@ struct Scene {
     color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     act: Option<String>,
+    /// The scene's breakdown (decision 31): each element its paragraphs tag, once.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<SceneTag>,
+}
+
+#[derive(Debug, Serialize)]
+struct SceneTag {
+    id: String,
+    category: String,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quantity: Option<u32>,
 }
 
 /// A title-page field as one line of plain text, or nothing when it is empty.
@@ -112,6 +124,23 @@ fn scene(session: &Session, row: SceneRow, act: Option<String>) -> Scene {
         summary: text(&meta.summary),
         color: meta.rgb().map(|(r, g, b)| format!("#{r:02X}{g:02X}{b:02X}")),
         act,
+        tags: if row.omitted {
+            Vec::new()
+        } else {
+            session
+                .script
+                .scene_breakdown(row.element)
+                .into_iter()
+                // Within the limits agreed with Method Schedule, whatever a file held.
+                .filter(|e| !storyteller_core::breakdown::is_cast(&e.category))
+                .filter_map(|e| {
+                    let (category, name) = (storyteller_core::breakdown::clean_name(&e.category)?, storyteller_core::breakdown::clean_name(&e.name)?);
+                    let quantity = e.quantity.filter(|q| *q > 1).map(|q| q.min(storyteller_core::breakdown::MAX_QUANTITY));
+                    Some(SceneTag { id: e.id.clone(), category, name, quantity })
+                })
+                .take(storyteller_core::breakdown::MAX_PER_SCENE)
+                .collect()
+        },
         heading: row.heading,
     }
 }
