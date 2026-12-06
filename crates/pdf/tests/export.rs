@@ -193,3 +193,38 @@ fn printed_pages_match_the_golden_copy_when_pdftotext_is_available() {
     let expected = std::fs::read_to_string(golden).expect("the golden copy (UPDATE_GOLDEN=1 writes it)");
     assert_eq!(printed, expected, "the printed pages changed; if that is intended, rerun with UPDATE_GOLDEN=1 and check the diff");
 }
+
+#[test]
+fn a_watermark_prints_on_every_page_when_pdftotext_is_available() {
+    let options = |watermark: Option<&str>| PdfOptions { watermark: watermark.map(str::to_string), ..PdfOptions::default() };
+    // A blank watermark is none: the same bytes as no watermark.
+    let plain = export(&fixture(), &Layout::default(), &options(None)).unwrap();
+    assert_eq!(export(&fixture(), &Layout::default(), &options(Some("   "))).unwrap(), plain);
+    let marked = export(&fixture(), &Layout::default(), &options(Some("  READER  COPY  "))).unwrap();
+    assert!(marked.starts_with(b"%PDF-"));
+    assert_ne!(marked, plain);
+    if !pdftotext() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("storyteller-watermark-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("marked.pdf");
+    std::fs::write(&path, &marked).unwrap();
+    let text = std::process::Command::new("pdftotext").arg("-raw").arg(&path).arg("-").output().unwrap();
+    let text = String::from_utf8_lossy(&text.stdout);
+    // Title page and two script pages, each with the watermark (its spaces made one). The
+    // rotated letters come back spaced out, so compare without whitespace.
+    let pages: Vec<String> = text.split('\u{c}').map(|p| p.split_whitespace().collect()).filter(|p: &String| !p.is_empty()).collect();
+    assert_eq!(pages.len(), 3, "{text}");
+    assert!(pages.iter().all(|p| p.starts_with("READERCOPY")), "{text}");
+    assert!(text.contains("EXT. LIGHTHOUSE - NIGHT"), "the script still reads: {text}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn watermark_text_is_one_short_line() {
+    assert_eq!(storyteller_pdf::watermark_text(" A\n reader\tcopy "), Some("A reader copy".into()));
+    assert_eq!(storyteller_pdf::watermark_text(" \n "), None);
+    let long = "é".repeat(200);
+    assert_eq!(storyteller_pdf::watermark_text(&long).map(|t| t.chars().count()), Some(storyteller_pdf::WATERMARK_MAX_CHARS));
+}

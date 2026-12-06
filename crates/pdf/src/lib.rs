@@ -79,6 +79,37 @@ pub struct PdfOptions {
     pub selection: PageSelection,
     /// A clean copy: the same pages with no marks, no header label and no colours.
     pub clean: bool,
+    /// Text printed large and light across every page, under the script (a reader's name,
+    /// `CONFIDENTIAL`). Blank or `None`: no watermark. Kept to [`WATERMARK_MAX_CHARS`].
+    pub watermark: Option<String>,
+}
+
+/// The longest watermark printed; longer text is cut at a character boundary.
+pub const WATERMARK_MAX_CHARS: usize = 60;
+/// Light enough that the script reads through it in print and on screen.
+const WATERMARK_GREY: u8 = 215;
+
+/// The watermark's text as printed: one line, trimmed, at most [`WATERMARK_MAX_CHARS`].
+pub fn watermark_text(text: &str) -> Option<String> {
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line: String = line.chars().take(WATERMARK_MAX_CHARS).collect();
+    (!line.is_empty()).then_some(line)
+}
+
+/// Draw `text` corner to corner across the page's middle, bottom left to top right, sized to
+/// fill about two-thirds of the diagonal (between 18 and 96 points).
+fn draw_watermark(surface: &mut craft_pdf::write::backend::surface::Surface<'_>, fonts: &Fonts, text: &str, width: f32, height: f32) {
+    let chars = text.chars().count().max(1) as f32;
+    // Courier Prime's advance is 0.6 em.
+    let diagonal = width.hypot(height);
+    let size = (diagonal * 0.66 / (chars * 0.6)).clamp(18.0, 96.0);
+    let text_width = chars * 0.6 * size;
+    let angle = height.atan2(width).to_degrees();
+    surface.push_transform(&Transform::from_rotate_at(-angle, width / 2.0, height / 2.0));
+    surface.set_fill(Some(Fill { paint: rgb::Color::new(WATERMARK_GREY, WATERMARK_GREY, WATERMARK_GREY).into(), ..Fill::default() }));
+    let origin = Point::from_xy(width / 2.0 - text_width / 2.0, height / 2.0 + size * 0.35);
+    surface.draw_text(origin, fonts.get(Style { bold: true, ..Style::default() }), size, text, false, TextDirection::Auto);
+    surface.pop();
 }
 
 /// A `#RRGGBB` colour.
@@ -128,6 +159,7 @@ pub fn render(script: &Script, paginated: &Paginated, layout: &Layout, options: 
         let coloured = options.coloured_pages && !options.clean;
         let title_page = paginated.title_page.as_ref().filter(|_| options.selection.is_all());
         let pages: Vec<&Page> = title_page.into_iter().chain(chosen.iter().filter_map(|&i| paginated.pages.get(i))).collect();
+        let watermark = options.watermark.as_deref().and_then(watermark_text);
         if pages.is_empty() {
             // An empty script still produces one blank page.
             document.start_page_with(PageSettings::new(size)).finish();
@@ -145,6 +177,9 @@ pub fn render(script: &Script, paginated: &Paginated, layout: &Layout, options: 
                     surface.set_fill(Some(Fill { paint: paper.into(), ..Fill::default() }));
                     surface.draw_path(&path);
                 }
+            }
+            if let Some(text) = &watermark {
+                draw_watermark(&mut surface, &fonts, text, width, height);
             }
             surface.set_fill(Some(Fill::default()));
             // The set's name and date under the page number, right-aligned with it.

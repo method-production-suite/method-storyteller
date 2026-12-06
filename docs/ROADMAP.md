@@ -376,6 +376,8 @@ and OSF stay ours. In order:
     dropped: a second `quick-xml` version for a small gain.)
 
 ### Smaller items
+- **Watermarked PDFs** [have] S. File > Export PDF… and `pdf --watermark` print a line of text
+  (a reader's name, `CONFIDENTIAL`) large and light across every page.
 - **Page view** [have] S. A paragraph or speech the page breaks inside continues on the next
   sheet at the line the page starts with, with the page's (MORE) and continued cue drawn faint;
   draft view shows a page-break mark between those lines.
@@ -413,5 +415,5 @@ and OSF stay ours. In order:
 ## Later
 
 Beat board and outline editor (their `.fdx` data already round-trips), right-to-left page
-layout, iPad, real-time collaboration, watermarked PDFs, breakdown tagging, writing goals and
+layout, iPad, real-time collaboration, breakdown tagging, writing goals and
 focus modes.

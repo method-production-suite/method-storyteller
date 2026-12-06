@@ -301,7 +301,7 @@ impl StorytellerApp {
     }
 
     /// File > Export PDF…: all pages, revised pages only, a page range or a scene range; a clean
-    /// copy; coloured revised pages. The choices are checked before asking where to save, and a
+    /// copy; coloured revised pages; a watermark. The choices are checked before asking where to save, and a
     /// problem shows in the dialog.
     pub(super) fn export_pdf_dialog(&mut self, ctx: &egui::Context) {
         let Some(draft) = &mut self.export_pdf else { return };
@@ -335,6 +335,12 @@ impl StorytellerApp {
             self.automation.add("dialog.export_pdf.clean", "checkbox", "Clean copy", &clean);
             let colour = ui.add_enabled(!draft.clean, egui::Checkbox::new(&mut draft.colour, "Coloured revised pages"));
             self.automation.add("dialog.export_pdf.colour", "checkbox", "Coloured revised pages", &colour);
+            ui.horizontal(|ui| {
+                ui.label("Watermark");
+                let text =
+                    theme::field(ui, egui::TextEdit::singleline(&mut draft.watermark).hint_text("A reader's name, or none").desired_width(200.0));
+                self.automation.add("dialog.export_pdf.watermark", "textbox", "Watermark", &text);
+            });
             if let Some(error) = &draft.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
@@ -364,6 +370,9 @@ impl StorytellerApp {
             revised_only: which == ExportPages::Revised,
         };
         let mut target = params(&[("clean", json!(draft.clean)), ("colour", json!(draft.colour && !draft.clean))]);
+        if let Some(watermark) = storyteller_pdf::watermark_text(&draft.watermark) {
+            target.insert("watermark".into(), json!(watermark));
+        }
         // Checked before the save dialog, so a mistyped range is fixed here.
         let show = self.session.show_revisions;
         let revisions = self.session.script.revisions.clone();

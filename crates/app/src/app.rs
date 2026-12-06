@@ -195,6 +195,8 @@ struct ExportDraft {
     scenes: String,
     clean: bool,
     colour: bool,
+    /// Printed across every page; empty for none.
+    watermark: String,
     error: Option<String>,
 }
 

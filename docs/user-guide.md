@@ -67,7 +67,10 @@ Colours shows revised pages in their set's colour.
 File > Export PDF… (⌘E) issues all pages, revised pages only, a page range such as `12-18, 22A`
 or the pages of a range of scenes such as `12-15`. **Clean copy** prints the same pages with no
 marks, labels or colours; **Coloured revised pages** prints revised pages in their set's colour
-(otherwise every page is white, for coloured paper).
+(otherwise every page is white, for coloured paper). **Watermark** prints a line of text, such as
+a reader's name or `CONFIDENTIAL`, large and light across every page, under the script. It is
+not kept: each export asks again. From the command line:
+`method-storyteller pdf script.fountain --watermark "READER COPY"`.
 
 Production > Lock Pages keeps every page's number from then on, and offers to turn on Revision
 Mode with it. New text flows onto A-pages (`12A`, `12B`), a page that loses text stays short,

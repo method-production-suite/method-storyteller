@@ -173,8 +173,13 @@ File > Export PDF… gains:
   range** (`12-18, 22A`) and a **scene range** (`12-15`).
 - **Clean copy:** no marks, no colours, no header label, the same pages.
 - With locked pages (M6), every page keeps its locked number, A-pages included.
+- **Watermark** (2026-12-05): one line of text (up to 60 characters, spaces made one) printed in
+  bold Courier, light grey, corner to corner across each page's middle, under the script, on
+  every page issued, the title page included. Sized to fill about two-thirds of the diagonal,
+  between 18 and 96 points. Not stored in the script or the settings.
 
-Command: `file.export_pdf` gains `pages`, `scenes`, `revised_only`, `clean` and `colour`.
+Command: `file.export_pdf` gains `pages`, `scenes`, `revised_only`, `clean`, `colour` and
+`watermark`.
 
 Built (M5 item 6): `Paginated::select` turns a `PageSelection` into the pages to issue. Page and
 scene ranges match labels without regard to case and run by position, so `12-13` takes in a
