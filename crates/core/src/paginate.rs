@@ -396,7 +396,7 @@ impl Group {
             Group::Block(block) if block.splittable && block.height() >= 4 => 2,
             Group::Speech(speech) if speech.content() >= 4 => speech.cue_height().saturating_add(3),
             Group::Break => 0,
-            other => other.height(),
+            other => other.body_height(false),
         };
         space.saturating_add(min)
     }
@@ -1134,90 +1134,105 @@ fn cut(group: &Group, element: usize, at: u32, lpp: u16) -> Option<(Group, Group
 #[derive(Default)]
 struct Segment {
     label: Option<String>,
+    /// Where the page is locked to start.
+    start: Option<(usize, u32)>,
     groups: Vec<Group>,
-    /// It never prints with the page before. It starts or ends inside a pair taller than a page,
-    /// which always starts one; or it ends with a speech's first line alone, which is never put below other text.
-    apart: bool,
+    /// The script from where the page starts, with no later lock cutting it: a page of it and a
+    /// little over.
+    onward: Vec<Group>,
 }
 
 /// The script's groups cut where each locked page starts: the groups before the first locked
 /// page (normally none), then each locked page's groups with its number.
-fn locked_segments(script: &Script, groups: Vec<Group>, lpp: u16) -> Vec<Segment> {
-    let mut starts: Vec<(usize, u32, &str)> = script
+fn locked_segments(script: &Script, groups: Vec<Group>, lpp: u16) -> impl Iterator<Item = Segment> {
+    let mut starts: Vec<(usize, u32, String)> = script
         .elements
         .iter()
         .enumerate()
-        .flat_map(|(index, element)| element.page_starts.iter().map(move |p| (index, p.at, p.label.as_str())))
+        .flat_map(|(index, element)| element.page_starts.iter().map(move |p| (index, p.at, p.label.clone())))
         .collect();
     starts.sort_by_key(|&(element, at, _)| (element, at));
     let mut starts = starts.into_iter().peekable();
-    let mut segments = vec![Segment::default()];
-    let open = |segments: &mut Vec<Segment>, label: &str, apart: bool| {
+    let mut queue: VecDeque<Group> = groups.into();
+    let mut current = Some(Segment::default());
+    // Starts the next page's segment, and gives the one it ends.
+    let open = move |current: &mut Option<Segment>, (element, at, label): (usize, u32, String), queue: &VecDeque<Group>| {
         // A page break that ended the last page goes with the new one.
-        let moved = segments.last_mut().and_then(|s| if matches!(s.groups.last(), Some(Group::Break)) { s.groups.pop() } else { None });
-        segments.push(Segment { label: Some(label.to_string()), groups: moved.into_iter().collect(), apart });
-    };
-    // Each group, and whether it is what is left of a pair taller than a page, cut.
-    let mut queue: VecDeque<(Group, bool)> = groups.into_iter().map(|group| (group, false)).collect();
-    while let Some((group, in_pair)) = queue.pop_front() {
-        let Some((first, last)) = group_span(&group) else {
-            if let Some(segment) = segments.last_mut() {
-                segment.groups.push(group);
-            }
-            continue;
+        let moved = current.as_mut().and_then(|s| if matches!(s.groups.last(), Some(Group::Break)) { s.groups.pop() } else { None });
+        let mut room = lpp.saturating_mul(2);
+        let a_page = |group: &&Group| {
+            let more = room > 0;
+            room = room.saturating_sub(group.height());
+            more
         };
-        match starts.peek().copied() {
-            Some((element, at, label)) if element <= last => {
-                starts.next();
-                match if element < first { None } else { cut(&group, element, at, lpp) } {
-                    None => {
-                        open(&mut segments, label, in_pair);
-                        queue.push_front((group, in_pair));
+        let onward = queue.iter().take_while(a_page).cloned().collect();
+        current.replace(Segment { label: Some(label), start: Some((element, at)), groups: moved.into_iter().collect(), onward })
+    };
+    std::iter::from_fn(move || {
+        while let Some(group) = queue.pop_front() {
+            let start = group_span(&group).and_then(|(first, last)| starts.next_if(|&(element, ..)| element <= last).map(|start| (first, start)));
+            let top = match start {
+                None => Some(group),
+                Some((first, start)) => {
+                    let (top, rest) = match if start.0 < first { None } else { cut(&group, start.0, start.1, lpp) } {
+                        None => (None, group),
+                        Some((top, rest)) => (Some(top), rest),
+                    };
+                    queue.push_front(rest);
+                    if let Some(segment) = current.as_mut() {
+                        segment.groups.extend(top);
                     }
-                    Some((top, rest)) => {
-                        let in_pair = in_pair || matches!(group, Group::Dual(..)) && group.body_height(true) > lpp;
-                        if let Some(segment) = segments.last_mut() {
-                            segment.apart |= in_pair || matches!(&top, Group::Speech(speech) if speech.content() < 2);
-                            segment.groups.push(top);
-                        }
-                        open(&mut segments, label, in_pair);
-                        queue.push_front((rest, in_pair));
-                    }
+                    return open(&mut current, start, &queue);
                 }
-            }
-            _ => {
-                if let Some(segment) = segments.last_mut() {
-                    segment.groups.push(group);
-                }
+            };
+            if let Some(segment) = current.as_mut() {
+                segment.groups.extend(top);
             }
         }
-    }
-    // Pages locked after the last printed text stay, empty.
-    for (_, _, label) in starts {
-        open(&mut segments, label, false);
-    }
-    segments
+        // Pages locked after the last printed text stay, empty.
+        match starts.next() {
+            Some(start) => open(&mut current, start, &queue),
+            None => current.take(),
+        }
+    })
+}
+
+/// Where the second page of `onward` starts, laid out on a page of its own with no locks, or
+/// `None` when it all fits on one.
+fn second_page(onward: &[Group], script: &Script, layout: &Layout) -> Option<(usize, u32)> {
+    let mut page = PageBuilder::new(layout, None);
+    let mut pages = Vec::new();
+    let mut element_pages = vec![0; script.elements.len()];
+    fill(&mut page, onward.to_vec().into(), script, &mut pages, &mut element_pages, false);
+    flush(&mut page, &mut pages);
+    pages.get(1).and_then(|page| page.start)
 }
 
 /// Paginates a script whose pages are locked: each locked page starts where it did; what no
 /// longer fits flows onto A-pages (`12A`), a page whose text has gone stays short, and a page
-/// whose text all fits on the page before prints with it as one page (`7-8`), unless a pair taller
-/// than a page keeps them apart.
+/// whose text all fits on the page before prints with it as one page (`7-8`). It fits when the
+/// script laid out from the page before with no locks would have it all there too: a heading
+/// kept with what follows it, or a pair too tall to start part way down, stays on its own page.
 fn paginate_locked(script: &Script, layout: &Layout, groups: Vec<Group>, pages: &mut Vec<Page>, element_pages: &mut [u32]) {
     let taken: std::rc::Rc<std::collections::HashSet<String>> =
         std::rc::Rc::new(script.elements.iter().flat_map(|e| &e.page_starts).map(|p| p.label.clone()).collect());
     let mut page = PageBuilder::new(layout, None);
-    // Whether `page` is a locked page itself, not one of its A-pages.
+    // Whether `page` is a locked page itself, not one of its A-pages, and the script from it on.
     let mut on_locked = false;
-    for Segment { label, groups: segment, apart } in locked_segments(script, groups, layout.lines_per_page.max(1)) {
+    let mut from_page = Vec::new();
+    let mut segments = locked_segments(script, groups, layout.lines_per_page.max(1)).peekable();
+    while let Some(Segment { label, groups: segment, onward, .. }) = segments.next() {
         let Some(label) = label else {
             fill(&mut page, segment.into(), script, pages, element_pages, false);
             continue;
         };
-        if on_locked && !apart && pages.len() < MAX_PAGES {
+        if on_locked && pages.len() < MAX_PAGES {
             let mut trial = page.clone();
             let mut trial_pages = element_pages.to_vec();
-            if fill(&mut trial, segment.clone().into(), script, pages, &mut trial_pages, true) {
+            let end = segments.peek().and_then(|next| next.start);
+            if fill(&mut trial, segment.clone().into(), script, pages, &mut trial_pages, true)
+                && (segment.is_empty() || second_page(&from_page, script, layout).is_none_or(|second| end.is_some_and(|end| second >= end)))
+            {
                 trial.label = Some(combined_label(page.label.as_deref().unwrap_or_default(), &label));
                 page = trial;
                 element_pages.copy_from_slice(&trial_pages);
@@ -1228,6 +1243,7 @@ fn paginate_locked(script: &Script, layout: &Layout, groups: Vec<Group>, pages: 
             flush(&mut page, pages);
         }
         page = PageBuilder { taken: taken.clone(), ..PageBuilder::new(layout, Some(label)) };
+        from_page = onward;
         let before = pages.len();
         fill(&mut page, segment.into(), script, pages, element_pages, false);
         on_locked = pages.len() == before;
