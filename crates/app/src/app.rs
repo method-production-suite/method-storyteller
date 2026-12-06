@@ -155,6 +155,21 @@ enum Pending {
     NewTv(storyteller_core::model::TvShape),
 }
 
+/// The system's Open or Save window, while it is up (`file_window.rs`).
+struct FileWindow {
+    answer: std::sync::mpsc::Receiver<Option<PathBuf>>,
+    after: AfterFile,
+}
+
+/// What to do with the file chosen.
+enum AfterFile {
+    Open,
+    Save,
+    /// Run a command, with the file as its `path`.
+    Run(String, Map<String, Value>),
+    ExportPdf(Map<String, Value>),
+}
+
 struct TitleDraft {
     fields: Vec<(String, String)>,
 }
@@ -300,6 +315,12 @@ pub struct StorytellerApp {
     /// The name the open script's recovery copy goes under: its file's name, made unique among
     /// copies still waiting, or a recovered copy's own name until it is saved.
     recovery_name: String,
+    #[cfg_attr(test, allow(dead_code))] // Tests show no file window.
+    ctx: egui::Context,
+    file_window: Option<FileWindow>,
+    /// Answers the file window a test asked for.
+    #[cfg(test)]
+    test_file_window: Option<std::sync::mpsc::Sender<Option<PathBuf>>>,
     /// A file a save would replace, waiting for a yes.
     replace: Option<PathBuf>,
     title_dialog: Option<TitleDraft>,
@@ -453,6 +474,10 @@ impl StorytellerApp {
             recovery_dir: if in_memory { None } else { craft_settings::paths::data_dir(APP_ID).map(|d| d.join(RECOVERY_DIR)) },
             recovered: None,
             recovery_name: String::new(),
+            ctx: cc.egui_ctx.clone(),
+            file_window: None,
+            #[cfg(test)]
+            test_file_window: None,
             replace: None,
             title_dialog: None,
             go_to: None,
@@ -976,17 +1001,15 @@ impl StorytellerApp {
                 self.editor.pending_focus = Some((caret.element, 0));
             }
             Pending::Open(path) => {
-                let path = path.or_else(|| {
-                    rfd::FileDialog::new()
-                        .add_filter(
-                            "Screenplay",
-                            &["mstory", "fountain", "spmd", "txt", "osf", "fadein", "fdx", "highland", "docx", "rtf", "md", "markdown"],
-                        )
-                        .pick_file()
-                });
-                if let Some(path) = path {
-                    self.open_path(&path);
-                }
+                let Some(path) = path else {
+                    let dialog = rfd::AsyncFileDialog::new().add_filter(
+                        "Screenplay",
+                        &["mstory", "fountain", "spmd", "txt", "osf", "fadein", "fdx", "highland", "docx", "rtf", "md", "markdown"],
+                    );
+                    self.ask_for_file(crate::file_window::Ask::Open(dialog), AfterFile::Open);
+                    return;
+                };
+                self.open_path(&path);
             }
         }
     }
@@ -1365,11 +1388,15 @@ impl StorytellerApp {
         self.revisions_window(&ctx);
         self.scene_number_dialog(&ctx);
         self.help_windows(&ctx);
+        self.take_file_answer(&ctx);
         self.unsaved_prompt(&ctx);
         self.replace_prompt(&ctx);
         self.recovery_prompt(&ctx);
         for id in std::mem::take(&mut self.queued) {
-            self.run_command(&ctx, &id);
+            // The menu bar still answers while a file window is up; the script must not change.
+            if self.file_window.is_none() {
+                self.run_command(&ctx, &id);
+            }
         }
     }
 }
@@ -1399,6 +1426,16 @@ impl eframe::App for StorytellerApp {
         if let Some(batch) = self.automation.injected.pop_front() {
             raw_input.events.extend(batch);
             ctx.request_repaint();
+        }
+        // A file window is up, and on some systems this one still gets clicks and keys. Ones being
+        // let go of are kept, so none is left held down.
+        if self.file_window.is_some() {
+            raw_input.events.retain(|event| {
+                matches!(
+                    event,
+                    Event::Key { pressed: false, .. } | Event::PointerButton { pressed: false, .. } | Event::PointerGone | Event::WindowFocused(_)
+                )
+            });
         }
     }
 

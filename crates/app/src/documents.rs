@@ -1,6 +1,7 @@
 //! Opening, saving, exporting and recovery copies.
 
 use super::*;
+use crate::file_window::Ask;
 
 impl StorytellerApp {
     pub(super) fn open_path(&mut self, path: &Path) {
@@ -44,29 +45,93 @@ impl StorytellerApp {
         }
     }
 
-    /// Save, asking for a path when there is none (or `as_new`). Returns whether it saved.
+    /// Save, asking for a path when there is none (or `as_new`). Returns whether it saved; while
+    /// the save window asks, it has not.
     pub(super) fn save(&mut self, as_new: bool) -> bool {
-        let path = match (&self.session.path, as_new) {
-            (Some(path), false) => Some(path.clone()),
-            _ => {
-                let preferred = self.preferred_extension();
-                let name = self.session.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| {
-                    let stem = if self.showing_sample() { sample::SAMPLE_NAME } else { "Untitled" };
-                    format!("{stem}.{preferred}")
-                });
-                // The working format the writer chose comes first; the others stay one click away.
-                let mut formats = vec![("Method Storyteller Package", "mstory"), ("Open Screenplay Format", "osf"), ("Fountain", "fountain")];
-                formats.sort_by_key(|(_, ext)| *ext != preferred);
-                formats
-                    .into_iter()
-                    .fold(rfd::FileDialog::new(), |dialog, (name, ext)| dialog.add_filter(name, &[ext]))
-                    .add_filter("Open Screenplay Format, in a ZIP archive", &["fadein"])
-                    .add_filter("FDX", &["fdx"])
-                    .set_file_name(name)
-                    .save_file()
+        match &self.session.path {
+            Some(path) if !as_new => {
+                let path = path.clone();
+                self.save_at(path)
             }
+            _ => {
+                self.ask_where_to_save();
+                false
+            }
+        }
+    }
+
+    fn ask_where_to_save(&mut self) {
+        let preferred = self.preferred_extension();
+        let name = self.session.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| {
+            let stem = if self.showing_sample() { sample::SAMPLE_NAME } else { "Untitled" };
+            format!("{stem}.{preferred}")
+        });
+        // The working format the writer chose comes first; the others stay one click away.
+        let mut formats = vec![("Method Storyteller Package", "mstory"), ("Open Screenplay Format", "osf"), ("Fountain", "fountain")];
+        formats.sort_by_key(|(_, ext)| *ext != preferred);
+        let dialog = formats
+            .into_iter()
+            .fold(rfd::AsyncFileDialog::new(), |dialog, (name, ext)| dialog.add_filter(name, &[ext]))
+            .add_filter("Open Screenplay Format, in a ZIP archive", &["fadein"])
+            .add_filter("FDX", &["fdx"])
+            .set_file_name(name);
+        self.ask_for_file(Ask::Save(dialog), AfterFile::Save);
+    }
+
+    /// Shows the system's Open or Save window; `after` is done with the file chosen, in a later
+    /// frame. One at a time: until it is answered, nothing else the app is asked to do is done.
+    pub(super) fn ask_for_file(&mut self, ask: Ask, after: AfterFile) {
+        if self.file_window.is_some() {
+            return;
+        }
+        // Whatever happens under the window, the script as it is now is kept.
+        self.keep_recovery_copy();
+        let (sender, answer) = std::sync::mpsc::channel();
+        self.file_window = Some(FileWindow { answer, after });
+        #[cfg(not(test))]
+        crate::file_window::show(ask, sender, self.ctx.clone());
+        #[cfg(test)]
+        {
+            drop(ask);
+            self.test_file_window = Some(sender);
+        }
+    }
+
+    /// Does what a file window was asked for, once it is answered.
+    pub(super) fn take_file_answer(&mut self, ctx: &egui::Context) {
+        let Some(window) = &self.file_window else { return };
+        let path = match window.answer.try_recv() {
+            Ok(path) => path,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
         };
-        let Some(mut path) = path else { return false };
+        let Some(FileWindow { after, .. }) = self.file_window.take() else { return };
+        ctx.request_repaint();
+        // Cancelled: a question about unsaved changes that led here is asked again.
+        let Some(path) = path else { return };
+        match after {
+            AfterFile::Open => self.open_path(&path),
+            AfterFile::Save => {
+                if self.save_at(path)
+                    && let Some(action) = self.prompt.take()
+                {
+                    self.perform(ctx, action);
+                }
+            }
+            AfterFile::Run(id, mut params) => {
+                params.insert("path".into(), json!(path.display().to_string()));
+                self.run(&id, params);
+            }
+            AfterFile::ExportPdf(mut params) => {
+                params.insert("path".into(), json!(path.display().to_string()));
+                self.export_pdf_to(&params);
+            }
+        }
+    }
+
+    /// Saves to `path`, with an ending when it has none, asking before that replaces a file.
+    /// Returns whether it saved.
+    fn save_at(&mut self, mut path: PathBuf) -> bool {
         if path.extension().is_none() {
             path.set_extension(self.preferred_extension());
             // The save window asked about the name as typed, not about this one.
@@ -138,7 +203,7 @@ impl StorytellerApp {
     /// A file opened from the Finder while the app runs, after asking about unsaved changes.
     /// Waits while a question is already on screen.
     pub(super) fn open_from_finder(&mut self, ctx: &egui::Context) {
-        if self.prompt.is_some() || self.replace.is_some() {
+        if self.prompt.is_some() || self.replace.is_some() || self.file_window.is_some() {
             return;
         }
         if let Some(path) = self.first_from_finder() {
@@ -168,54 +233,44 @@ impl StorytellerApp {
         }
     }
 
-    /// Asks where to save an export with this extension, named after the script.
-    pub(super) fn export_path(&self, extension: &str) -> Option<PathBuf> {
-        self.export_path_as("", extension)
-    }
-
     /// Asks where to save an export named after the script and then `suffix`, such as
-    /// `Field Station Scenes.csv`.
-    pub(super) fn export_path_as(&self, suffix: &str, extension: &str) -> Option<PathBuf> {
+    /// `Field Station Scenes.csv`, and does `after` there.
+    pub(super) fn ask_where_to_export(&mut self, suffix: &str, extension: &str, after: AfterFile) {
         let stem =
             self.session.path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into());
         let name = if suffix.is_empty() { format!("{stem}.{extension}") } else { format!("{stem} {suffix}.{extension}") };
-        rfd::FileDialog::new().add_filter(extension, &[extension]).set_file_name(name).save_file()
+        self.ask_for_file(Ask::Save(rfd::AsyncFileDialog::new().add_filter(extension, &[extension]).set_file_name(name)), after);
     }
 
     /// File > Export Plain Text…
     pub(super) fn export_text(&mut self) {
-        if let Some(path) = self.export_path("txt") {
-            let mut params = Map::new();
-            params.insert("path".into(), json!(path.display().to_string()));
-            self.run("file.export_text", params);
-        }
+        self.ask_where_to_export("", "txt", AfterFile::Run("file.export_text".into(), Map::new()));
     }
 
     /// File > Export for Method Schedule…
     pub(super) fn export_scenes(&mut self) {
-        if let Some(path) = self.export_path(storyteller_engine::scenes_file::EXTENSION) {
-            let mut params = Map::new();
-            params.insert("path".into(), json!(path.display().to_string()));
-            self.run("file.export_scenes", params);
-        }
+        self.ask_where_to_export("", storyteller_engine::scenes_file::EXTENSION, AfterFile::Run("file.export_scenes".into(), Map::new()));
     }
 
     pub(super) fn export(&mut self, format: FileFormat) {
-        if let Some(path) = self.export_path(format.extension()) {
-            let id = match format {
-                FileFormat::Pdf => "file.export_pdf",
-                FileFormat::Fdx => "file.export_fdx",
-                FileFormat::Fountain => "file.export_fountain",
-                FileFormat::Osf | FileFormat::FadeIn | FileFormat::Mstory => "file.export_osf",
-            };
-            let mut params = Map::new();
-            params.insert("path".into(), json!(path.display().to_string()));
-            self.run(id, params);
-        }
+        let id = match format {
+            FileFormat::Pdf => "file.export_pdf",
+            FileFormat::Fdx => "file.export_fdx",
+            FileFormat::Fountain => "file.export_fountain",
+            FileFormat::Osf | FileFormat::FadeIn | FileFormat::Mstory => "file.export_osf",
+        };
+        self.ask_where_to_export("", format.extension(), AfterFile::Run(id.into(), Map::new()));
     }
 
     pub(super) fn autosave(&mut self) {
-        if !self.session.dirty || self.last_autosave.elapsed() < AUTOSAVE_EVERY {
+        if self.last_autosave.elapsed() >= AUTOSAVE_EVERY {
+            self.keep_recovery_copy();
+        }
+    }
+
+    /// Writes the recovery copy now, if anything is unsaved.
+    fn keep_recovery_copy(&mut self) {
+        if !self.session.dirty {
             return;
         }
         self.last_autosave = Instant::now();
@@ -253,7 +308,7 @@ impl StorytellerApp {
     /// unsaved script, throw it away, or leave it for later.
     pub(super) fn recovery_prompt(&mut self, ctx: &egui::Context) {
         let Some(copy) = self.recovered.clone() else { return };
-        if self.prompt.is_some() || self.replace.is_some() {
+        if self.prompt.is_some() || self.replace.is_some() || self.file_window.is_some() {
             return;
         }
         let name = crate::recovery::name_of(&copy);

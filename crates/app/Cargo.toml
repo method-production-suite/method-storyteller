@@ -30,6 +30,8 @@ craft-quit = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }
 rfd = { workspace = true }
+# Waits for a file window on a thread. Already in the tree, through eframe.
+pollster = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 craft-atomic = { workspace = true }
@@ -39,6 +41,8 @@ png = "0.18"
 # The macOS menu bar. Same version craft-quit already brings in.
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.21.2", default-features = false }
+# The main queue, to start file windows after the frame. Same version rfd already brings in.
+dispatch2 = { version = "0.3.1", default-features = false }
 
 [dev-dependencies]
 tempfile = { workspace = true }

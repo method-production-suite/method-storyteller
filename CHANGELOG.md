@@ -12,6 +12,7 @@ for its own version in Help > What's New, once after an update.
   text where a page broke inside it. Your script itself is safe. If it has any of these, print or
   export it again.
 - Locked pages keep their numbers in more cases when dialogue runs across pages.
+- On a Mac, the app no longer quits unexpectedly while an Open or Save window is up.
 - On Linux, saving under a name typed without its ending asks before replacing a script.
 - A script with a very long paragraph or speech opens quickly.
 - While the app runs, its icon is Method Storyteller's own, in the Dock and on the window.
