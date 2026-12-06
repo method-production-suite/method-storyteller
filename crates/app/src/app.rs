@@ -300,6 +300,8 @@ pub struct StorytellerApp {
     /// The name the open script's recovery copy goes under: its file's name, made unique among
     /// copies still waiting, or a recovered copy's own name until it is saved.
     recovery_name: String,
+    /// A file a save would replace, waiting for a yes.
+    replace: Option<PathBuf>,
     title_dialog: Option<TitleDraft>,
     go_to: Option<GoToDraft>,
     bookmark: Option<BookmarkDraft>,
@@ -451,6 +453,7 @@ impl StorytellerApp {
             recovery_dir: if in_memory { None } else { craft_settings::paths::data_dir(APP_ID).map(|d| d.join(RECOVERY_DIR)) },
             recovered: None,
             recovery_name: String::new(),
+            replace: None,
             title_dialog: None,
             go_to: None,
             bookmark: None,
@@ -1363,6 +1366,7 @@ impl StorytellerApp {
         self.scene_number_dialog(&ctx);
         self.help_windows(&ctx);
         self.unsaved_prompt(&ctx);
+        self.replace_prompt(&ctx);
         self.recovery_prompt(&ctx);
         for id in std::mem::take(&mut self.queued) {
             self.run_command(&ctx, &id);
@@ -1414,6 +1418,7 @@ impl eframe::App for StorytellerApp {
         self.sync_native_menu();
         self.open_from_finder(ctx);
         if self.prompt.is_none()
+            && self.replace.is_none()
             && self.title_dialog.is_none()
             && self.go_to.is_none()
             && self.rename.is_none()

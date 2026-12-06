@@ -35,6 +35,8 @@ impl StorytellerApp {
         self.editor = EditorState::default();
         self.editor.pending_focus = Some((0, 0));
         self.discard_confirmed = false;
+        // That question was about the script before.
+        self.replace = None;
         self.sample = false;
         // The sample's line goes with the sample (open_sample sets it again after this).
         if self.status == sample::SAMPLE_LINE {
@@ -44,7 +46,6 @@ impl StorytellerApp {
 
     /// Save, asking for a path when there is none (or `as_new`). Returns whether it saved.
     pub(super) fn save(&mut self, as_new: bool) -> bool {
-        let old_stem = Some(self.recovery_name.clone());
         let path = match (&self.session.path, as_new) {
             (Some(path), false) => Some(path.clone()),
             _ => {
@@ -68,11 +69,22 @@ impl StorytellerApp {
         let Some(mut path) = path else { return false };
         if path.extension().is_none() {
             path.set_extension(self.preferred_extension());
+            // The save window asked about the name as typed, not about this one.
+            if path.exists() {
+                self.replace = Some(path);
+                return false;
+            }
         }
+        self.save_to(&path)
+    }
+
+    /// Saves to `path`, whatever is there. Returns whether it saved.
+    fn save_to(&mut self, path: &Path) -> bool {
+        let old_stem = Some(self.recovery_name.clone());
         let mut params = Map::new();
         params.insert("path".into(), json!(path.display().to_string()));
         if let Err(error) = self.try_run("file.save_as", params) {
-            self.error = Some(crate::messages::save_failed(&path, error.file_problem(), &error.to_string()));
+            self.error = Some(crate::messages::save_failed(path, error.file_problem(), &error.to_string()));
         }
         let saved = self.error.is_none() && !self.session.dirty;
         if saved {
@@ -87,10 +99,46 @@ impl StorytellerApp {
         saved
     }
 
+    /// Asks before a save replaces a file the save window did not ask about. Only Replace does it;
+    /// a question about unsaved changes that led here waits behind this one.
+    pub(super) fn replace_prompt(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.replace.clone() else { return };
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut answer = None;
+        egui::Modal::new(egui::Id::unique("storyteller.replace")).frame(theme::modal_frame(&ctx.global_style())).show(ctx, |ui| {
+            ui.heading("Replace the file?");
+            ui.label(format!("“{name}” already exists in that folder. Replacing it cannot be undone."));
+            ui.add_space(theme::SPACE_2);
+            ui.horizontal(|ui| {
+                for (id, label) in [("replace", "Replace"), ("cancel", "Cancel")] {
+                    let response = ui.button(label);
+                    self.automation.add(format!("replace.{id}"), "button", label, &response);
+                    if response.clicked() {
+                        answer = Some(id);
+                    }
+                }
+            });
+        });
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            answer = Some("cancel");
+        }
+        if answer.is_none() {
+            return;
+        }
+        self.replace = None;
+        if answer == Some("replace")
+            && self.save_to(&path)
+            && let Some(action) = self.prompt.take()
+        {
+            self.perform(ctx, action);
+        }
+        ctx.request_repaint();
+    }
+
     /// A file opened from the Finder while the app runs, after asking about unsaved changes.
     /// Waits while a question is already on screen.
     pub(super) fn open_from_finder(&mut self, ctx: &egui::Context) {
-        if self.prompt.is_some() {
+        if self.prompt.is_some() || self.replace.is_some() {
             return;
         }
         if let Some(path) = self.first_from_finder() {
@@ -205,7 +253,7 @@ impl StorytellerApp {
     /// unsaved script, throw it away, or leave it for later.
     pub(super) fn recovery_prompt(&mut self, ctx: &egui::Context) {
         let Some(copy) = self.recovered.clone() else { return };
-        if self.prompt.is_some() {
+        if self.prompt.is_some() || self.replace.is_some() {
             return;
         }
         let name = crate::recovery::name_of(&copy);

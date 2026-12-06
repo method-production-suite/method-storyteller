@@ -975,6 +975,58 @@ fn close_leaves_an_empty_script_and_open_recent_brings_it_back() {
 }
 
 #[test]
+fn a_save_replaces_another_file_only_when_told_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let (typed, whole) = (dir.path().join("Pilot"), dir.path().join("Pilot.mstory"));
+    let theirs = || std::fs::read(&whole).unwrap() == b"another script";
+    let (mut harness, _file) = harness(SCRIPT);
+
+    // Nothing there: the ending is added, with no question.
+    harness.state_mut().session.path = Some(typed.clone());
+    assert!(harness.state_mut().save(false) && whole.exists());
+
+    // Something there: Cancel and Escape leave it alone, and the script unsaved.
+    std::fs::write(&whole, "another script").unwrap();
+    for escape in [false, true] {
+        let state = harness.state_mut();
+        state.session.dirty = true;
+        state.session.path = Some(typed.clone());
+        assert!(!state.save(false));
+        harness.run_steps(3);
+        if escape {
+            harness.key_press(egui::Key::Escape);
+        } else {
+            harness.get_by_label("Cancel").click();
+        }
+        harness.run_steps(3);
+        assert!(harness.state().replace.is_none() && harness.state().session.dirty && theirs());
+    }
+
+    // Neither the Enter key nor time answers it; opening another script drops it.
+    assert!(!harness.state_mut().save(false));
+    harness.run_steps(3);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(harness.state().replace.is_some() && theirs());
+    harness.state_mut().after_open();
+    assert!(harness.state().replace.is_none() && theirs());
+
+    // From the question about unsaved changes: that one waits, and Replace carries it out.
+    harness.state_mut().session.dirty = true;
+    harness.state_mut().session.path = Some(typed);
+    harness.state_mut().queued.push("file.new".into());
+    harness.run_steps(4);
+    harness.get_by_label("Save").click();
+    harness.run_steps(4);
+    assert!(harness.state().replace.is_some() && harness.state().prompt.is_some() && theirs());
+    harness.get_by_label("Replace").click();
+    harness.run_steps(4);
+    let state = harness.state();
+    assert!(state.replace.is_none() && state.prompt.is_none() && !theirs());
+    assert!(state.session.path.is_none(), "and the new script is open");
+}
+
+#[test]
 fn a_recovery_copy_is_offered_and_opens_as_unsaved_work() {
     let (mut harness, _file) = harness(SCRIPT);
     let dir = tempfile::tempdir().unwrap();
