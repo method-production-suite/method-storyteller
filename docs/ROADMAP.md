@@ -389,6 +389,16 @@ and OSF stay ours. In order:
     dictionaries folder). The current checker stays. (Reading `.fdx` through `craft-xml` was
     dropped: a second `quick-xml` version for a small gain.)
 
+### After 0.9.0
+
+1. **Recovery copies keep everything** [missing] M (MOrg, 2026-12-06). A recovery copy is Fountain,
+   so it keeps the words but not tags, revisions or locked pages. Write it as `.mstory`, and still
+   offer the Fountain copies earlier versions left.
+2. **Escape** [missing] S. It means Cancel in the question about unsaved changes, and Later in the
+   one about a recovered copy.
+3. **Imported parentheticals** [missing] S. A line in brackets inside a speech is a parenthetical
+   however far it is indented.
+
 ### Smaller items
 - **Breakdown tagging** [have] M (decision 31). Tag words or a scene as elements by category;
   kept in the `.mstory` file's `script.osf`; sent to Method Schedule in `.mscenes` `tags`.
