@@ -168,11 +168,11 @@ says otherwise.
   [research/fdx-osf-fidelity.md](research/fdx-osf-fidelity.md#the-owners-final-check): notes,
   revisions, locked pages and element settings, then save it and send it back. About 20 minutes,
   nothing to type. Ready now: the whole milestone is on main.
-- **Opening files from the Finder (macOS).** Needs the app on screen, so it waits for your yes
-  through MOrg. With a build of `main`: double-click an `.osf`, a `.fountain` and an `.fdx`, and
-  drop one on the Dock icon. Each should open in the app, and on a first launch the file should
-  open instead of the Field Station sample. About 5 minutes; nothing is installed for good (the
-  build is registered with the Finder for the test and unregistered after).
+- **Dropping a file on the Dock icon (macOS).** Drop an `.osf`, a `.fountain` or an `.fdx` on the
+  app's Dock icon: it should open. A minute, by hand: simulated drags were unreliable. The rest of
+  the Finder test passed on 0.8.0 (2026-12-06): double-clicking `.fdx` with the app closed opened
+  the file, not the sample, and `.fountain` and `.osf` opened with it running. With the next
+  release, also look at the Dock icon while the app runs: 0.8.0 shows the wrong one, fixed since.
 - **The parity check (M7).** Also: the shape a scene's Summary takes in a current `.fdx` (the
   corpus has only plain text, which the app writes; paragraphs are read too). One scripted session with a licensed reference app settles the eight open questions in
   the V1 inventory: whether our `.fdx` exports open cleanly, encodings never seen filled in
