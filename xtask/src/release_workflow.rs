@@ -103,6 +103,33 @@ fn no_cargo_after_a_secret() {
     assert_eq!(violations(&workflow), Vec::<String>::new());
 }
 
+/// Checkouts, outside the check job, of anything but the commit that job checked.
+fn other_checkouts(workflow: &str) -> Vec<String> {
+    let jobs = jobs(workflow);
+    let checkouts = jobs.iter().filter(|(job, _)| job != "check").flat_map(|(job, steps)| steps.iter().map(move |step| (job, step)));
+    checkouts
+        .filter(|(_, step)| step.contains("uses: actions/checkout@") && !step.lines().any(|l| l == "          ref: ${{ needs.check.outputs.ref }}"))
+        .map(|(job, _)| job.clone())
+        .collect()
+}
+
+#[test]
+fn every_job_builds_the_commit_that_was_checked() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/release.yml");
+    let workflow = std::fs::read_to_string(&path).expect("release.yml");
+    assert!(workflow.matches("uses: actions/checkout@").count() > 3, "the checkouts were read");
+    assert_eq!(other_checkouts(&workflow), Vec::<String>::new());
+    let one = |with: &str| {
+        format!(
+            "jobs:\n  check:\n    steps:\n      - uses: actions/checkout@x\n  draft:\n    steps:\n      - uses: actions/checkout@x\n        with:\n{with}"
+        )
+    };
+    assert!(other_checkouts(&one("          ref: ${{ needs.check.outputs.ref }}\n")).is_empty());
+    for with in ["          ref: ${{ needs.check.outputs.tag }}\n", "          persist-credentials: false\n"] {
+        assert_eq!(other_checkouts(&one(with)), ["draft"]);
+    }
+}
+
 /// Method Launcher requires SHA256SUMS.minisig, so a release never goes out without it.
 #[test]
 fn a_release_cannot_skip_the_signature() {

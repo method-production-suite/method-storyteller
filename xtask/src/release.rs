@@ -4,7 +4,8 @@
 //! - `cargo xtask release-check`: what the run builds. A rehearsal (run by hand on main with no
 //!   tag) builds main's latest commit; a tag must be `vX.Y.Z` or `vX.Y.Z-pre`, match the version
 //!   in Cargo.toml and point at a commit on main. Either way the version's notes must be
-//!   written. Prints `tag=`, `ref=`, `version=` and `rehearsal=` lines for `$GITHUB_OUTPUT`.
+//!   written. Prints `tag=`, `ref=` (the commit, which every later job checks out), `version=` and
+//!   `rehearsal=` lines for `$GITHUB_OUTPUT`.
 //! - `cargo xtask release-files`: every installer is in the folder under its version-free name;
 //!   the update manifest is written when the updater archive came; `SHA256SUMS` lists every
 //!   file, in `sha256sum`'s format; and the manifest offers the one universal archive to both
@@ -33,6 +34,7 @@ const REPO: &str = "method-production-suite/method-storyteller";
 #[derive(Debug, PartialEq, Eq)]
 struct Plan {
     tag: String,
+    /// The commit's full hash: never a name, which could mean a branch as well as a tag.
     git_ref: String,
     version: String,
     rehearsal: bool,
@@ -130,18 +132,20 @@ fn plan(root: &Path, event: &str, input_tag: &str, git_ref: &str, ref_name: &str
     if !is_version_tag(tag) {
         return Err(format!("{tag} is not a version tag (vX.Y.Z or vX.Y.Z-pre)."));
     }
-    git(root, &["checkout", "--quiet", &format!("refs/tags/{tag}")])?;
+    // The tag's commit, from here on: every job builds this one. Names are given in full, so
+    // each means one thing.
+    let commit = git(root, &["rev-parse", "--verify", &format!("refs/tags/{tag}^{{commit}}")]).map_err(|_| format!("there is no tag {tag}."))?;
+    // A tag on a side branch must not build a release.
+    if git(root, &["merge-base", "--is-ancestor", &commit, "refs/remotes/origin/main"]).is_err() {
+        return Err(format!("{tag} points at a commit that is not on main."));
+    }
+    git(root, &["checkout", "--quiet", "--detach", &commit])?;
     let version = version_at(root)?;
     if tag != format!("v{version}") {
         return Err(format!("the tag {tag} is not v{version}, the version in Cargo.toml."));
     }
     check_notes(root, &version)?;
-    // A tag on a side branch must not build a release.
-    let commit = git(root, &["rev-list", "-n", "1", tag])?;
-    if git(root, &["merge-base", "--is-ancestor", &commit, "origin/main"]).is_err() {
-        return Err(format!("{tag} points at a commit that is not on main."));
-    }
-    Ok(Plan { tag: tag.to_string(), git_ref: tag.to_string(), version, rehearsal: false })
+    Ok(Plan { tag: tag.to_string(), git_ref: commit, version, rehearsal: false })
 }
 
 /// `SHA256SUMS` for every file in `dir` but itself, in `sha256sum`'s format and name order.
@@ -255,8 +259,8 @@ mod tests {
 
     #[test]
     fn outputs_read_as_github_outputs() {
-        let plan = Plan { tag: "v0.7.0".into(), git_ref: "v0.7.0".into(), version: "0.7.0".into(), rehearsal: false };
-        assert_eq!(plan.outputs(), "tag=v0.7.0\nref=v0.7.0\nversion=0.7.0\nrehearsal=false\n");
+        let plan = Plan { tag: "v0.7.0".into(), git_ref: "1a2b3c".into(), version: "0.7.0".into(), rehearsal: false };
+        assert_eq!(plan.outputs(), "tag=v0.7.0\nref=1a2b3c\nversion=0.7.0\nrehearsal=false\n");
     }
 
     /// A repository with a commit on main for each version, tagged, and origin/main at the last
@@ -294,12 +298,35 @@ mod tests {
     fn a_tag_builds_only_its_own_version_from_main_with_notes() {
         let dir = repository("tags");
         let push = |tag: &str| plan(&dir, "push", "", &format!("refs/tags/{tag}"), tag, "abc");
-        assert_eq!(push("v0.6.0").unwrap(), Plan { tag: "v0.6.0".into(), git_ref: "v0.6.0".into(), version: "0.6.0".into(), rehearsal: false });
+        let commit = git(&dir, &["rev-parse", "refs/tags/v0.6.0^{commit}"]).unwrap();
+        assert_eq!(push("v0.6.0").unwrap(), Plan { tag: "v0.6.0".into(), git_ref: commit, version: "0.6.0".into(), rehearsal: false });
+        assert!(push("v0.5.0").unwrap_err().contains("there is no tag v0.5.0"));
         assert!(push("v0.6.5").unwrap_err().contains("is not v0.6.0"));
         assert!(push("v0.7.0").unwrap_err().contains("0.7.0.md is missing"));
         assert!(push("v9.9.9").unwrap_err().contains("not on main"));
         // Run by hand with a tag: the same checks on that tag.
         assert!(plan(&dir, "workflow_dispatch", "v0.6.0", "refs/heads/main", "main", "abc").unwrap().tag == "v0.6.0");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_tag_means_its_own_commit_whatever_else_has_its_name() {
+        let dir = repository("names");
+        let run = |args: &[&str]| git(&dir, args).unwrap();
+        let (tagged, side) = (run(&["rev-parse", "refs/tags/v0.6.0"]), run(&["rev-parse", "refs/heads/side"]));
+        // A branch named like the tag, at another commit; and an annotated tag.
+        run(&["update-ref", "refs/heads/v0.6.0", &side]);
+        run(&["-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-f", "-a", "-m", "0.6.0", "v0.6.0", &tagged]);
+        for (event, input, name) in [("push", "", "v0.6.0"), ("workflow_dispatch", "v0.6.0", "main")] {
+            let plan = plan(&dir, event, input, "refs/heads/main", name, "abc").unwrap();
+            assert_eq!(plan.git_ref, tagged);
+            assert_eq!(run(&["rev-parse", "HEAD"]), tagged, "the checks after this one read it too");
+        }
+        // A branch alone is not a tag, and a tag called origin/main is not main.
+        run(&["update-ref", "refs/heads/v0.5.0", &tagged]);
+        assert!(plan(&dir, "push", "", "refs/tags/v0.5.0", "v0.5.0", "abc").unwrap_err().contains("no tag"));
+        run(&["update-ref", "refs/tags/origin/main", &side]);
+        assert!(plan(&dir, "push", "", "refs/tags/v9.9.9", "v9.9.9", "abc").unwrap_err().contains("not on main"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
