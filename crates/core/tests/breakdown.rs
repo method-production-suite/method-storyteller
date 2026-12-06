@@ -123,3 +123,24 @@ fn version_0_8_0_keeps_tags_it_cannot_show() {
     let tags = |s: &Script| s.elements.iter().map(|e| e.tags.clone()).collect::<Vec<_>>();
     assert_eq!(tags(&back), tags(&original), "every tag survives, on its words");
 }
+
+#[test]
+fn an_id_method_schedule_would_refuse_is_renewed_and_its_tags_follow() {
+    let long = "x".repeat(65);
+    let text = osf::write(&tagged())
+        .replace("id=\"e1\"", "id=\"lamp one\"")
+        .replace("element=\"e1\"", "element=\"lamp one\"")
+        .replace("id=\"e2\"", &format!("id=\"{long}\""))
+        .replace("element=\"e2\"", &format!("element=\"{long}\""));
+    let back = osf::parse(&text).unwrap();
+    assert!(back.breakdown.elements.iter().all(|e| storyteller_core::breakdown::valid_id(&e.id)), "{:?}", back.breakdown.elements);
+    let lantern = back.breakdown.find("Hand props", "Lantern").unwrap();
+    assert_eq!(lantern.id, "e5", "a fresh id, past every one handed out");
+    let action = back.elements.iter().find(|e| e.text.starts_with("Mara")).unwrap();
+    assert_eq!(action.tags[0], Tag { element: "e5".into(), range: Some((15, 22)) }, "its tag follows");
+    assert_eq!(back.scene_breakdown(0).len(), 2, "nothing lost from the scene");
+    assert!(storyteller_core::breakdown::valid_id("e1") && storyteller_core::breakdown::valid_id("A-b_9"));
+    assert!(
+        !storyteller_core::breakdown::valid_id("") && !storyteller_core::breakdown::valid_id("a b") && !storyteller_core::breakdown::valid_id("é")
+    );
+}

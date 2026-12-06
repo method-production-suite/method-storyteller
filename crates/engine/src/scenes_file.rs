@@ -132,7 +132,7 @@ fn scene(session: &Session, row: SceneRow, act: Option<String>) -> Scene {
                 .scene_breakdown(row.element)
                 .into_iter()
                 // Within the limits agreed with Method Schedule, whatever a file held.
-                .filter(|e| !storyteller_core::breakdown::is_cast(&e.category))
+                .filter(|e| !storyteller_core::breakdown::is_cast(&e.category) && storyteller_core::breakdown::valid_id(&e.id))
                 .filter_map(|e| {
                     let (category, name) = (storyteller_core::breakdown::clean_name(&e.category)?, storyteller_core::breakdown::clean_name(&e.name)?);
                     let quantity = e.quantity.filter(|q| *q > 1).map(|q| q.min(storyteller_core::breakdown::MAX_QUANTITY));

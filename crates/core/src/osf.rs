@@ -100,6 +100,9 @@ fn read_breakdown(raw: &str) -> crate::breakdown::Breakdown {
     let mut breakdown = crate::breakdown::Breakdown::default();
     for (n, (tag, attributes)) in tags(raw).into_iter().enumerate() {
         let text = |name: &str| get(&attributes, name).and_then(crate::breakdown::clean_name);
+        // An id is taken as written: clean_name would make `a b` of `a\tb`, and a renewed id
+        // is better than a changed one.
+        let raw_id = get(&attributes, "id").map(str::to_string).filter(|id| !id.is_empty());
         match tag.as_str() {
             _ if n == 0 => breakdown.last_id = get(&attributes, "last_id").and_then(|v| v.parse().ok()).unwrap_or(0),
             "category" if breakdown.categories.len() < MAX_BREAKDOWN => {
@@ -108,7 +111,7 @@ fn read_breakdown(raw: &str) -> crate::breakdown::Breakdown {
                 }
             }
             "element" if breakdown.elements.len() < MAX_BREAKDOWN => {
-                if let (Some(id), Some(category), Some(name)) = (text("id"), text("category"), text("name"))
+                if let (Some(id), Some(category), Some(name)) = (raw_id, text("category"), text("name"))
                     && breakdown.element(&id).is_none()
                 {
                     let quantity = get(&attributes, "quantity")
@@ -584,6 +587,14 @@ pub fn parse(source: &str) -> Result<Script, CoreError> {
             document.sections.push(OsfSection::TitlePage { raw: section.raw.clone(), parsed });
         } else {
             document.sections.push(OsfSection::Raw(section.raw.clone()));
+        }
+    }
+    // An element id Method Schedule would not take (a file edited by hand) is renewed, and the
+    // tags that name it follow.
+    let mut breakdown = breakdown;
+    for (old, new) in breakdown.renew_invalid_ids() {
+        for tag in elements.iter_mut().flat_map(|e| e.tags.iter_mut()).filter(|t| t.element == old) {
+            tag.element = new.clone();
         }
     }
     Ok(Script { title_page, elements, revisions, format, osf: Some(Box::new(document)), spelling_ignored, lists, breakdown, ..Script::default() })
