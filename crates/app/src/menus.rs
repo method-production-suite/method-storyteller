@@ -37,6 +37,7 @@ impl StorytellerApp {
     pub(super) fn checked(&self, id: &str) -> Option<bool> {
         match id {
             "view.navigator" => Some(self.prefs.get().view.navigator),
+            "view.focus" => Some(self.focus),
             "view.page_view" => Some(self.prefs.get().view.page_view),
             "view.formatting_marks" => Some(self.prefs.get().view.formatting_marks),
             "view.scene_numbers" => Some(self.session.layout.show_scene_numbers),

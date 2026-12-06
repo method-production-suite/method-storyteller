@@ -47,6 +47,9 @@ typing.
   column. View > Page View (⌘⇧P) switches between them.
 - **Zoom** with ⌘= and ⌘−, and ⌘0 returns to actual size.
 - The status bar shows the page you are on and how many pages the script has.
+- **Focus mode** (View > Focus Mode, ⌘⇧F) hides the navigator, the toolbar and the status bar,
+  so only the script shows. The same keys bring them back. A problem, such as a save that
+  failed, still shows at the bottom.
 
 ## Title page and scene numbers
 

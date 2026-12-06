@@ -42,7 +42,7 @@ const GO_TO_KEY: &str = if cfg!(target_os = "macos") { "Cmd+Alt+G" } else { "Cmd
 const FIND_NEXT_KEY: &str = if cfg!(target_os = "macos") { "Cmd+G" } else { "F3" };
 const FIND_PREVIOUS_KEY: &str = if cfg!(target_os = "macos") { "Cmd+Shift+G" } else { "Shift+F3" };
 
-const APP_COMMANDS: [AppCommand; 51] = [
+const APP_COMMANDS: [AppCommand; 52] = [
     AppCommand { id: "app.close", label: "Close", menu: "File/Close", shortcut: Some("Cmd+W") },
     AppCommand { id: "app.title_page", label: "Title Page…", menu: "File/Title Page…", shortcut: Some("Cmd+Shift+T") },
     AppCommand {
@@ -93,6 +93,7 @@ const APP_COMMANDS: [AppCommand; 51] = [
     AppCommand { id: "app.italic", label: "Italic", menu: "Format/Italic", shortcut: Some("Cmd+I") },
     AppCommand { id: "app.underline", label: "Underline", menu: "Format/Underline", shortcut: Some("Cmd+U") },
     AppCommand { id: "view.navigator", label: "Scene Navigator", menu: "View/Scene Navigator", shortcut: Some("Cmd+Shift+N") },
+    AppCommand { id: "view.focus", label: "Focus Mode", menu: "View/Focus Mode", shortcut: Some("Cmd+Shift+F") },
     AppCommand { id: "view.page_view", label: "Page View", menu: "View/Page View", shortcut: Some("Cmd+Shift+P") },
     AppCommand { id: "view.formatting_marks", label: "Show Formatting Marks", menu: "View/Show Formatting Marks", shortcut: None },
     AppCommand { id: "view.revisions_all", label: "Show All Revision Sets", menu: "View/Show All Revision Sets", shortcut: None },
@@ -312,6 +313,9 @@ pub struct StorytellerApp {
     numbering: Option<NumberingDraft>,
     pages_confirm: Option<PagesConfirm>,
     export_pdf: Option<ExportDraft>,
+    /// View > Focus Mode: only the script, no navigator, toolbar or status bar. Not kept between
+    /// launches.
+    focus: bool,
     revisions: Option<RevisionsDraft>,
     scene_number: Option<SceneNumberDraft>,
     find: Option<find_bar::FindBar>,
@@ -447,6 +451,7 @@ impl StorytellerApp {
             numbering: None,
             pages_confirm: None,
             export_pdf: None,
+            focus: false,
             revisions: None,
             scene_number: None,
             find: None,
@@ -616,6 +621,7 @@ impl StorytellerApp {
             "view.navigator" => {
                 self.prefs.update(|p| p.view.navigator = !p.view.navigator);
             }
+            "view.focus" => self.focus = !self.focus,
             "view.page_view" => {
                 self.prefs.update(|p| p.view.page_view = !p.view.page_view);
             }
@@ -1111,6 +1117,10 @@ impl StorytellerApp {
                 weak,
             );
         }
+        // Focus mode keeps only the title, and on macOS the bar to move the window by.
+        if self.focus {
+            return;
+        }
         let mut clicked = None;
         ui.horizontal_centered(|ui| {
             // The traffic lights sit in the first 76 points of a macOS title bar.
@@ -1281,12 +1291,18 @@ impl StorytellerApp {
         if self.window_menu() {
             egui::Panel::top("storyteller.menu").show(ui, |ui| self.menu_bar(ui));
         }
-        egui::Panel::top("storyteller.top_bar").exact_size(theme::TOP_BAR_HEIGHT).show(ui, |ui| self.top_bar(ui));
+        // In focus mode only the script shows. On macOS the top bar is the title bar, so it stays,
+        // empty but for the title; the status bar comes back while there is an error to read.
+        if !self.focus || cfg!(target_os = "macos") {
+            egui::Panel::top("storyteller.top_bar").exact_size(theme::TOP_BAR_HEIGHT).show(ui, |ui| self.top_bar(ui));
+        }
         if self.find.is_some() {
             egui::Panel::top("storyteller.find").show(ui, |ui| self.find_bar(ui));
         }
-        egui::Panel::bottom("storyteller.status").show(ui, |ui| self.status_bar(ui));
-        if self.prefs.get().view.navigator {
+        if !self.focus || self.error.is_some() {
+            egui::Panel::bottom("storyteller.status").show(ui, |ui| self.status_bar(ui));
+        }
+        if self.prefs.get().view.navigator && !self.focus {
             egui::Panel::left("storyteller.navigator").resizable(true).default_size(250.0).show(ui, |ui| self.navigator(ui));
         }
         let zoom = self.prefs.get().zoom();
