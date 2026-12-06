@@ -94,8 +94,8 @@ Production > Unlock A-Pages takes the newest of those locks away.
 
 ## Save and export
 
-- **File > Save** (⌘S) saves the script. A new script is saved as Fountain unless you choose
-  File > Save New Scripts as Open Screenplay Format.
+- **File > Save** (⌘S) saves the script. A new script is saved as a `.mstory` file unless you choose
+  another format with File > Save New Scripts as….
 - **Fountain** is plain text that any text editor opens. **Open Screenplay Format** is structured
   XML that keeps more production detail. Both are open formats you own.
 - **File > Export PDF** (⌘E) writes a PDF ready to print or send.

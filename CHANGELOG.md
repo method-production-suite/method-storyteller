@@ -3,7 +3,17 @@
 What changed in each version of Method Storyteller, newest first. The app shows the section
 for its own version in Help > What's New, once after an update.
 
-## Unreleased
+## 0.9.0
+
+### Fixed
+
+- Every word of a script now prints. In some scripts, 0.8.0 and earlier versions left words
+  off the printed page or the PDF: the ends of long character names, dual dialogue longer than a page, and double-spaced
+  text where a page broke inside it. Your script itself is safe. If it has any of these, print or
+  export it again.
+- Locked pages keep their numbers in more cases when dialogue runs across pages.
+- A script with a very long paragraph or speech opens quickly.
+- While the app runs, its icon is Method Storyteller's own, in the Dock and on the window.
 
 ### Added
 
@@ -23,15 +33,6 @@ for its own version in Help > What's New, once after an update.
   light across every page.
 - The command line: `method-storyteller info --json` prints the pages, scenes and characters as
   one JSON object, and `method-storyteller pdf --watermark "text"` prints a watermark.
-
-### Fixed
-
-- A character's name too long for its line now prints in full. In dual dialogue, a name such as
-  STATION MASTER (V.O.) could lose its end.
-- Dual dialogue longer than a page now runs on to the next one, and double-spaced text that
-  fills a page no longer runs off the bottom of it.
-- A script with a very long paragraph or speech opens quickly.
-- While the app runs, its icon is Method Storyteller's own, in the Dock and on the window.
 
 ## 0.8.0
 
