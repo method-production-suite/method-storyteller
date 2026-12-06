@@ -201,6 +201,9 @@ fn short_pages_around_a_long_pair_stay_apart_when_locked() {
         for _ in 0..next(3) {
             elements.push(Element::new(K::Action, numbered("rain", 1 + next(40) as usize, ".")));
         }
+        if next(2) == 0 {
+            elements.push(Element::new(K::SceneHeading, "EXT. SEA - NIGHT"));
+        }
         for side in 0..2 {
             let mut cue = Element::new(K::Character, ["MARA", "BEN"][side]);
             cue.dual = side == 1 && n % 2 != 0;
@@ -220,6 +223,19 @@ fn short_pages_around_a_long_pair_stay_apart_when_locked() {
                 }
             }
         }
+        for _ in 0..next(3) {
+            elements.push(Element::new(K::SceneHeading, "EXT. SEA - NIGHT"));
+            if next(2) == 0 {
+                elements.push(Element::new(K::Action, numbered("sea", 1 + next(500) as usize, ".")));
+            }
+            elements.push(Element::new(K::Transition, "CUT TO:"));
+            for dual in [false, true] {
+                let mut cue = Element::new(K::Character, "MARA");
+                cue.dual = dual && n % 2 == 1;
+                let words = 1 + next(600) as usize;
+                elements.extend([cue, Element::new(K::Dialogue, numbered("tide", words, if next(2) == 0 { "." } else { "" }))]);
+            }
+        }
         elements.push(Element::new(K::Action, "After."));
         let script = Script { elements, ..Script::default() };
         let before = printed(&script, &layout);
@@ -232,4 +248,24 @@ fn short_pages_around_a_long_pair_stay_apart_when_locked() {
         }
     }
     assert!(wrong.is_empty(), "{} scripts\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A heading stays above the few lines of a speech that fit below it, wherever on the page.
+#[test]
+fn a_heading_over_a_speech_that_runs_on_stays_put_when_locked() {
+    let layout = Layout::default();
+    for lines in 30..56 {
+        for first in 8..25 {
+            let mut elements: Vec<Element> = (0..lines / 2).map(|_| Element::new(K::Action, "Rain.")).collect();
+            if lines % 2 == 1 {
+                elements[0].text = numbered("rain", 14, "");
+            }
+            let said = format!("{}. {}", numbered("first", first, ""), numbered("then", 200, ""));
+            elements.extend([Element::new(K::SceneHeading, "EXT. SEA - NIGHT"), Element::new(K::Character, "MARA"), Element::new(K::Dialogue, said)]);
+            let script = Script { elements, ..Script::default() };
+            let mut locked = script.clone();
+            lock_pages(&mut locked, &paginate(&script, &layout));
+            assert_eq!(printed(&locked, &layout), printed(&script, &layout), "{lines} lines, a first sentence of {first} words");
+        }
+    }
 }
