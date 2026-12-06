@@ -490,20 +490,48 @@ fn groups(script: &Script, layout: &Layout) -> Vec<Group> {
     groups
 }
 
+/// How many of `breaks`, from the first, end a top part that `fits`. A longer part never takes
+/// fewer lines, so the ones that fit come first; looking further ahead only as they go on
+/// fitting, this lays out little more than what does fit, however long the paragraph.
+fn fitting(breaks: &[(usize, usize)], fits: impl Fn(usize) -> bool) -> usize {
+    let fits = |n: usize| n.checked_sub(1).and_then(|i| breaks.get(i)).is_some_and(|&(end, _)| fits(end));
+    let mut past = 1;
+    while past <= breaks.len() && fits(past) {
+        past *= 2;
+    }
+    // `past / 2` fit; `past` do not, or are more than there are.
+    let (mut most, mut past) = (past / 2, past.min(breaks.len() + 1));
+    while past - most > 1 {
+        let middle = most + (past - most) / 2;
+        if fits(middle) {
+            most = middle;
+        } else {
+            past = middle;
+        }
+    }
+    most
+}
+
 /// Split an action block between sentences, at least two lines on each side, the first part
 /// fitting in `avail` lines.
 fn split_block(block: &Block, avail: u16) -> Option<(Block, Block)> {
     if !block.splittable {
         return None;
     }
-    for (end, start) in wrap::sentence_breaks(&block.source).into_iter().rev() {
-        let top = block.with_source(block.source.get(..end).unwrap_or(&[]).to_vec());
-        if top.height() > avail || top.height() < 2 {
+    let breaks = wrap::sentence_breaks(&block.source);
+    let top_of = |end: usize| block.with_source(block.source.get(..end).unwrap_or(&[]).to_vec());
+    let count = fitting(&breaks, |end| top_of(end).height() <= avail);
+    for &(end, start) in breaks.get(..count).unwrap_or(&[]).iter().rev() {
+        let top = top_of(end);
+        if top.height() < 2 {
+            return None;
+        }
+        // Final Draft counts the lines left over in the paragraph as laid out, not re-wrapped.
+        if block.height().saturating_sub(top.height()) < 2 {
             continue;
         }
         let mut rest = block.rest_from(start);
-        // Final Draft counts the lines left over in the paragraph as laid out, not re-wrapped.
-        if rest.height() < 2 || block.height().saturating_sub(top.height()) < 2 {
+        if rest.height() < 2 {
             continue;
         }
         rest.space_before = 0;
@@ -531,38 +559,59 @@ fn speech_halves(speech: &Speech, part: usize, inner: Option<(usize, usize)>) ->
 
 /// Split a speech between sentences or between its parts. Each side keeps at least
 /// `min_lines` content lines, the top never ends with a parenthetical, and the top (with its
-/// cue and `(MORE)`) fits in `avail` lines. The split keeping the most lines on top wins.
+/// cue and `(MORE)`) fits in `avail` lines. The split keeping the most lines on top wins, the
+/// later on a tie: it keeps more text on top (Final Draft does the same).
 fn split_speech(speech: &Speech, avail: u16, min_lines: u16, at_top: bool) -> Option<(Speech, Speech)> {
-    let mut best: Option<(u16, Speech, Speech)> = None;
-    let mut consider = |top: Speech, rest: Speech| {
-        let top_lines = top.content();
-        // Final Draft lets a parenthetical end the top and counts it as a line.
-        let valid = top_lines >= min_lines && rest.content() >= min_lines && top.body_height(at_top) <= avail;
-        // On a tie the later split wins: it keeps more text on top (Final Draft does the same).
-        if valid && best.as_ref().is_none_or(|(lines, _, _)| top_lines >= *lines) {
-            best = Some((top_lines, top, rest));
-        }
-    };
+    // What a top of so many content lines takes of the page (see `Speech::body_height`).
+    let fits = |content: u16| content.saturating_add(1).saturating_sub(u16::from(speech.contd && at_top)) <= avail;
+    // Every place to split whose top fits, in order, with the top's content lines. A later top
+    // is never shorter, so nothing after the first that does not fit does.
+    let mut places = Vec::new();
+    let mut above = 0u16;
     for (index, part) in speech.parts.iter().enumerate() {
+        if !fits(above) {
+            break;
+        }
         if index > 0 {
-            let (top, rest) = speech_halves(speech, index, None);
-            consider(top, rest);
+            places.push((index, None, above));
         }
         if part.splittable {
-            for split in wrap::sentence_breaks(&part.source) {
-                let (top, rest) = speech_halves(speech, index, Some(split));
-                // Inside a paragraph, at least two of its lines stay on top, and at least two
-                // lines are left over counting the paragraph as laid out, not re-wrapped.
-                let top_piece = top.parts.get(index).map_or(0, Block::height);
-                let later: u16 = speech.parts.get(index + 1..).unwrap_or(&[]).iter().map(Block::height).sum();
-                let leftover = part.height().saturating_sub(top_piece).saturating_add(later);
-                if top_piece >= min_lines && leftover >= min_lines {
-                    consider(top, rest);
-                }
+            let breaks = wrap::sentence_breaks(&part.source);
+            let height = |end: usize| part.with_source(part.source.get(..end).unwrap_or(&[]).to_vec()).height();
+            let count = fitting(&breaks, |end| fits(above.saturating_add(height(end))));
+            for &(end, start) in breaks.get(..count).unwrap_or(&[]) {
+                places.push((index, Some((end, start)), above));
+            }
+            if count < breaks.len() {
+                break;
             }
         }
+        above = above.saturating_add(part.height());
     }
-    best.map(|(_, top, rest)| (top, rest))
+    for (index, inner, above) in places.into_iter().rev() {
+        let part = speech.parts.get(index)?;
+        let mut content = above;
+        if let Some((end, _)) = inner {
+            // Inside a paragraph, at least two of its lines stay on top, and at least two
+            // lines are left over counting the paragraph as laid out, not re-wrapped.
+            let piece = part.with_source(part.source.get(..end).unwrap_or(&[]).to_vec()).height();
+            let later = speech.parts.get(index + 1..).unwrap_or(&[]).iter().map(Block::height).fold(0, u16::saturating_add);
+            let leftover = part.height().saturating_sub(piece).saturating_add(later);
+            if piece < min_lines || leftover < min_lines {
+                continue;
+            }
+            content = content.saturating_add(piece);
+        }
+        // Final Draft lets a parenthetical end the top and counts it as a line.
+        if content < min_lines {
+            return None;
+        }
+        let (top, rest) = speech_halves(speech, index, inner);
+        if rest.content() >= min_lines {
+            return Some((top, rest));
+        }
+    }
+    None
 }
 
 /// Split a speech on line boundaries regardless of sentences (a last resort).
@@ -1281,3 +1330,7 @@ pub fn render_text(paginated: &Paginated) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "paginate_split_tests.rs"]
+mod split_tests;

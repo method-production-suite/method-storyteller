@@ -26,6 +26,7 @@ for its own version in Help > What's New, once after an update.
 
 ### Fixed
 
+- A script with a very long paragraph or speech opens quickly.
 - While the app runs, its icon is Method Storyteller's own, in the Dock and on the window.
 
 ## 0.8.0
