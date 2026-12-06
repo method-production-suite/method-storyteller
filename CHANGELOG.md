@@ -26,6 +26,10 @@ for its own version in Help > What's New, once after an update.
 
 ### Fixed
 
+- A character's name too long for its line now prints in full. In dual dialogue, a name such as
+  STATION MASTER (V.O.) could lose its end.
+- Dual dialogue longer than a page now runs on to the next one, and double-spaced text that
+  fills a page no longer runs off the bottom of it.
 - A script with a very long paragraph or speech opens quickly.
 - While the app runs, its icon is Method Storyteller's own, in the Dock and on the window.
 

@@ -168,6 +168,9 @@ says otherwise.
   [research/fdx-osf-fidelity.md](research/fdx-osf-fidelity.md#the-owners-final-check): notes,
   revisions, locked pages and element settings, then save it and send it back. About 20 minutes,
   nothing to type. Ready now: the whole milestone is on main.
+- **A script from Word.** In Microsoft Word, save any script as `.docx`, then open it with a build
+  of `main` (File > Open). Every word should come in, and the scenes, names and speeches should
+  mostly land as the right kind of line; say what did not. About two minutes.
 - **Dropping a file on the Dock icon (macOS).** Drop an `.osf`, a `.fountain` or an `.fdx` on the
   app's Dock icon: it should open. A minute, by hand: simulated drags were unreliable. The rest of
   the Finder test passed on 0.8.0 (2026-12-06): double-clicking `.fdx` with the app closed opened

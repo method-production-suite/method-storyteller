@@ -241,6 +241,12 @@ impl Block {
         lines.saturating_add(gaps)
     }
 
+    /// How many of its lines fit in `rows` rows (see [`Block::height`]).
+    fn lines_in(&self, rows: usize) -> usize {
+        let spacing = usize::from(self.style.spacing.max(1));
+        rows.div_ceil(spacing)
+    }
+
     /// Split the laid-out lines without re-wrapping (a last resort).
     fn split_lines(&self, at: usize) -> (Block, Block) {
         let at = at.min(self.lines.len());
@@ -293,8 +299,13 @@ impl Speech {
         self.parts.iter().map(Block::height).fold(0u16, u16::saturating_add)
     }
 
+    /// Rows the cue takes: more than one only for a name too long for the page (see [`wide_cue`]).
+    fn cue_height(&self) -> u16 {
+        u16::try_from(self.cue.lines.len()).unwrap_or(u16::MAX).max(1)
+    }
+
     fn height(&self) -> u16 {
-        1u16.saturating_add(self.content()).saturating_add(u16::from(self.more))
+        self.cue_height().saturating_add(self.content()).saturating_add(u16::from(self.more))
     }
 
     /// Body lines the speech needs. `(MORE)` may hang one row into the bottom margin, and a
@@ -334,6 +345,7 @@ impl Group {
     fn body_height(&self, at_top: bool) -> u16 {
         match self {
             Group::Speech(speech) => speech.body_height(at_top),
+            Group::Dual(left, right) => left.body_height(at_top).max(right.body_height(at_top)),
             other => other.height(),
         }
     }
@@ -355,7 +367,7 @@ impl Group {
         let space = self.space_before();
         let min = match self {
             Group::Block(block) if block.splittable && block.height() >= 4 => 2,
-            Group::Speech(speech) if speech.content() >= 4 => 4,
+            Group::Speech(speech) if speech.content() >= 4 => speech.cue_height().saturating_add(3),
             Group::Break => 0,
             other => other.height(),
         };
@@ -417,9 +429,30 @@ fn block_for(script: &Script, index: usize, layout: &Layout, style: ElementStyle
     Some(block)
 }
 
+/// The column text ends before: clear of the revision marks in the margin.
+const RIGHT_EDGE: u16 = 77;
+
+/// A cue too long for its style, on one line all the same: it runs on to the right, then starts
+/// further left, as far as its column or the page allows, and wraps only past that. Real scripts
+/// paginate with a long name on one line.
+fn wide_cue(cue: Block, layout: &Layout, column: Option<&crate::layout::DualColumn>) -> Block {
+    if cue.lines.len() < 2 {
+        return cue;
+    }
+    let beside = layout.dual_right.dialogue.left;
+    let first = column.map_or(layout.action.left, |c| c.dialogue.left);
+    let last = if column.is_some_and(|c| c.dialogue.left < beside) { beside.saturating_sub(1) } else { RIGHT_EDGE };
+    let room = last.saturating_sub(first).max(cue.style.width);
+    let length = u16::try_from(cue.source.len()).unwrap_or(u16::MAX).min(room);
+    let left = cue.style.left.min(last.saturating_sub(length)).max(first);
+    let lines = layout_lines(&cue.source, ElementStyle { left, width: room, align: Align::Left, ..cue.style }, false);
+    Block { lines, ..cue }
+}
+
 fn speech_at(script: &Script, start: usize, layout: &Layout, column: Option<&crate::layout::DualColumn>) -> (Speech, usize) {
     let cue_style = column.map_or(layout.character, |c| c.character);
     let cue = block_for(script, start, layout, cue_style).unwrap_or_else(|| Block::new(start, ElementKind::Character, cue_style, Vec::new(), false));
+    let cue = wide_cue(cue, layout, column);
     let mut parts = Vec::new();
     let mut index = start + 1;
     while let Some(element) = script.elements.get(index) {
@@ -437,6 +470,9 @@ fn speech_at(script: &Script, start: usize, layout: &Layout, column: Option<&cra
     (Speech { cue, parts, contd: false, more: false }, index)
 }
 
+/// The longest a character's name runs, in lines, and still heads its speech.
+const MAX_CUE_LINES: u16 = 4;
+
 fn groups(script: &Script, layout: &Layout) -> Vec<Group> {
     let mut groups = Vec::new();
     // A lettered (multi-camera) script lists each scene's characters under its heading.
@@ -452,11 +488,21 @@ fn groups(script: &Script, layout: &Layout) -> Vec<Group> {
             ElementKind::Character => {
                 let followed_by_dual = |next: usize| script.elements.get(next).is_some_and(|e| e.kind == ElementKind::Character && e.dual);
                 let (speech, next) = speech_at(script, index, layout, None);
-                if !speech.parts.is_empty() && followed_by_dual(next) {
+                // Both sides, when each has a name that is one.
+                let pair = (!speech.parts.is_empty() && followed_by_dual(next)).then(|| {
                     let (left, _) = speech_at(script, index, layout, Some(&layout.dual_left));
                     let (right, after) = speech_at(script, next, layout, Some(&layout.dual_right));
+                    (left, right, after)
+                });
+                let pair = pair.filter(|(left, right, _)| left.cue_height().max(right.cue_height()) <= MAX_CUE_LINES);
+                if let Some((left, right, after)) = pair {
                     groups.push(Group::Dual(left, right));
                     index = after;
+                } else if speech.cue_height() > MAX_CUE_LINES {
+                    // Too long to be a name, and to repeat on every page its speech runs on to.
+                    groups.push(Group::Block(speech.cue));
+                    groups.extend(speech.parts.into_iter().map(Group::Block));
+                    index = next;
                 } else if speech.parts.is_empty() {
                     groups.push(Group::Block(speech.cue));
                     index = next;
@@ -563,7 +609,7 @@ fn speech_halves(speech: &Speech, part: usize, inner: Option<(usize, usize)>) ->
 /// later on a tie: it keeps more text on top (Final Draft does the same).
 fn split_speech(speech: &Speech, avail: u16, min_lines: u16, at_top: bool) -> Option<(Speech, Speech)> {
     // What a top of so many content lines takes of the page (see `Speech::body_height`).
-    let fits = |content: u16| content.saturating_add(1).saturating_sub(u16::from(speech.contd && at_top)) <= avail;
+    let fits = |content: u16| content.saturating_add(speech.cue_height()).saturating_sub(u16::from(speech.contd && at_top)) <= avail;
     // Every place to split whose top fits, in order, with the top's content lines. A later top
     // is never shorter, so nothing after the first that does not fit does.
     let mut places = Vec::new();
@@ -614,18 +660,37 @@ fn split_speech(speech: &Speech, avail: u16, min_lines: u16, at_top: bool) -> Op
     None
 }
 
+/// Split a dual-dialogue pair too tall for a page of its own, which `lpp` lines fill: each side
+/// breaks as a speech would, and a side that ends on the page leaves the other to run on alone.
+fn split_dual(left: &Speech, right: &Speech, lpp: u16) -> Option<(Group, Group)> {
+    let side = |speech: &Speech| {
+        if speech.body_height(true) <= lpp {
+            return Some((speech.clone(), None));
+        }
+        let split = split_speech(speech, lpp, 2, true).or_else(|| split_speech(speech, lpp, 1, true));
+        split.or_else(|| force_split_speech(speech, lpp, true)).map(|(top, rest)| (top, Some(rest)))
+    };
+    let ((left, left_rest), (right, right_rest)) = (side(left)?, side(right)?);
+    let rest = match (left_rest, right_rest) {
+        (Some(left), Some(right)) => Group::Dual(left, right),
+        (Some(one), None) | (None, Some(one)) => Group::Speech(one),
+        (None, None) => return None,
+    };
+    Some((Group::Dual(left, right), rest))
+}
+
 /// Split a speech on line boundaries regardless of sentences (a last resort).
 fn force_split_speech(speech: &Speech, avail: u16, at_top: bool) -> Option<(Speech, Speech)> {
-    // The cue takes a body line unless it is a continued cue at the top; `(MORE)` hangs below.
-    let budget = usize::from(avail.saturating_sub(u16::from(!(speech.contd && at_top))));
+    // The cue takes its body lines, one fewer for a continued cue at the top; `(MORE)` hangs below.
+    let budget = usize::from(avail.saturating_sub(speech.cue_height().saturating_sub(u16::from(speech.contd && at_top))));
     if budget == 0 {
         return None;
     }
     let mut used = 0usize;
     for (index, part) in speech.parts.iter().enumerate() {
-        let height = part.lines.len();
+        let height = usize::from(part.height());
         if used + height > budget {
-            let take = budget - used;
+            let take = part.lines_in(budget - used);
             let mut top =
                 Speech { cue: speech.cue.clone(), parts: speech.parts.get(..index).unwrap_or(&[]).to_vec(), contd: speech.contd, more: true };
             let mut rest = Speech { cue: speech.cue.clone(), parts: Vec::new(), contd: true, more: speech.more };
@@ -708,20 +773,28 @@ impl<'a> PageBuilder<'a> {
     fn speech_lines(&mut self, speech: &Speech, element_pages: &mut [u32], page: u32) -> u16 {
         let mut row: u16 = 0;
         let cue_above = speech.contd && self.used == 0;
-        let mut cue = speech.cue.lines.first().map(|line| line.chars.clone()).unwrap_or_default();
-        let cue_col = speech.cue.lines.first().map_or(speech.cue.style.left, |line| line.col);
         let role = if speech.contd { LineRole::Contd } else { LineRole::Element(ElementKind::Character) };
-        if speech.contd && !cue.iter().map(|sc| sc.c).collect::<String>().contains(self.layout.contd.trim_matches(['(', ')'])) {
-            cue.push(StyledChar::new(' ', Default::default()));
-            cue.extend(wrap::unstyled(&self.layout.contd));
+        let mut cue: Vec<(u16, Vec<StyledChar>)> = speech.cue.lines.iter().map(|line| (line.col, line.chars.clone())).collect();
+        if cue.is_empty() {
+            cue.push((speech.cue.style.left, Vec::new()));
         }
-        if cue_above {
-            // One row above the body, like Final Draft's continued cue.
-            let line_row = self.layout.body_top.saturating_sub(1);
-            self.lines.push(PageLine::new(line_row, cue_col, &cue, role, Some(speech.cue.element)));
-        } else {
-            self.push_line(cue_col, &cue, role, Some(speech.cue.element), row);
-            row += 1;
+        let marked = cue.iter().any(|(_, line)| line.iter().map(|sc| sc.c).collect::<String>().contains(self.layout.contd.trim_matches(['(', ')'])));
+        if speech.contd
+            && !marked
+            && let Some((_, last)) = cue.last_mut()
+        {
+            last.push(StyledChar::new(' ', Default::default()));
+            last.extend(wrap::unstyled(&self.layout.contd));
+        }
+        for (index, (col, line)) in cue.iter().enumerate() {
+            if cue_above && index == 0 {
+                // One row above the body, like Final Draft's continued cue.
+                let line_row = self.layout.body_top.saturating_sub(1);
+                self.lines.push(PageLine::new(line_row, *col, line, role, Some(speech.cue.element)));
+            } else {
+                self.push_line(*col, line, role, Some(speech.cue.element), row);
+                row += 1;
+            }
         }
         mark(element_pages, speech.cue.element, page);
         for part in &speech.parts {
@@ -872,13 +945,14 @@ fn fill(
             // Nothing else fits on an empty page: split anywhere, or overflow.
             let forced = match &group {
                 Group::Block(block) => {
-                    let (top, rest) = block.split_lines(usize::from(lpp));
+                    let (top, rest) = block.split_lines(block.lines_in(usize::from(lpp)));
                     Some((Group::Block(top), Group::Block(rest)))
                 }
                 Group::Speech(speech) => split_speech(speech, lpp, 1, true)
                     .or_else(|| force_split_speech(speech, lpp, true))
                     .map(|(top, rest)| (Group::Speech(top), Group::Speech(rest))),
-                _ => None,
+                Group::Dual(left, right) => split_dual(left, right, lpp),
+                Group::Break => None,
             };
             match forced {
                 Some((top, rest)) => {
@@ -958,7 +1032,7 @@ fn group_span(group: &Group) -> Option<(usize, usize)> {
 fn group_start(group: &Group) -> Option<(usize, u32)> {
     match group {
         Group::Block(block) => Some((block.element, block.from)),
-        Group::Speech(speech) if speech.contd => speech.parts.first().map(|part| (part.element, part.from)),
+        Group::Speech(speech) | Group::Dual(speech, _) if speech.contd => speech.parts.first().map(|part| (part.element, part.from)),
         Group::Speech(speech) | Group::Dual(speech, _) => Some((speech.cue.element, 0)),
         Group::Break => None,
     }
