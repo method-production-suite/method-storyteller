@@ -47,6 +47,10 @@ typing.
   column. View > Page View (⌘⇧P) switches between them.
 - **Zoom** with ⌘= and ⌘−, and ⌘0 returns to actual size.
 - The status bar shows the page you are on and how many pages the script has.
+- **A writing goal** (View > Writing Goal…) sets how many words or pages to write in a sitting.
+  The status bar counts from when you set it, or from when you open a script: `Goal: 412 of
+  1,000 words`, then `Goal reached`. The goal stays until you choose No Goal; the count starts
+  again with each script you open.
 - **Focus mode** (View > Focus Mode, ⌘⇧F) hides the navigator, the toolbar and the status bar,
   so only the script shows. The same keys bring them back. A problem, such as a save that
   failed, still shows at the bottom.

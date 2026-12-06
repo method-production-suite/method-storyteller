@@ -1302,3 +1302,36 @@ fn focus_mode_shows_only_the_script_and_any_error() {
     harness.run_steps(4);
     assert!(shows(&harness, "toolbar.navigator") && shows(&harness, "status.hint") && shows(&harness, "navigator.scene.0"));
 }
+
+#[test]
+fn a_writing_goal_counts_from_when_it_was_set() {
+    let (mut harness, _file) = harness("INT. A - DAY\n\nNORA\nHello there.\n");
+    harness.run_steps(3);
+    let goal = |harness: &Harness<'static, StorytellerApp>| harness.state().automation.find("status.goal").map(|w| w.label.clone());
+    assert_eq!(goal(&harness), None, "no goal, no line");
+
+    harness.state_mut().queued.push("app.writing_goal".into());
+    harness.run_steps(3);
+    assert!(harness.state().automation.find("dialog.goal.amount").is_some(), "the dialog opens");
+    harness.state_mut().goal_dialog = None;
+
+    harness.state_mut().prefs.update(|p| p.general.writing_goal = crate::prefs::WritingGoal { amount: 5, unit: crate::prefs::GoalUnit::Words });
+    harness.state_mut().goal_start = None;
+    harness.run_steps(3);
+    assert_eq!(goal(&harness).as_deref(), Some("Goal: 0 of 5 words"), "the words already there do not count");
+
+    let app = harness.state_mut();
+    let end = app.session.script.elements.len() - 1;
+    app.run(
+        "edit.paste_screenplay",
+        super::params(&[("index", serde_json::json!(end)), ("text", serde_json::json!("\n\nShe waits by the door, then goes out.\n"))]),
+    );
+    harness.run_steps(3);
+    assert_eq!(goal(&harness).as_deref(), Some("Goal reached: 8 of 5 words"));
+
+    // A new script counts from nothing again (this one counts as saved, so nothing asks).
+    harness.state_mut().session.dirty = false;
+    harness.state_mut().queued.push("file.new".into());
+    harness.run_steps(4);
+    assert_eq!(goal(&harness).as_deref(), Some("Goal: 0 of 5 words"));
+}

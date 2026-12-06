@@ -42,7 +42,7 @@ const GO_TO_KEY: &str = if cfg!(target_os = "macos") { "Cmd+Alt+G" } else { "Cmd
 const FIND_NEXT_KEY: &str = if cfg!(target_os = "macos") { "Cmd+G" } else { "F3" };
 const FIND_PREVIOUS_KEY: &str = if cfg!(target_os = "macos") { "Cmd+Shift+G" } else { "Shift+F3" };
 
-const APP_COMMANDS: [AppCommand; 52] = [
+const APP_COMMANDS: [AppCommand; 53] = [
     AppCommand { id: "app.close", label: "Close", menu: "File/Close", shortcut: Some("Cmd+W") },
     AppCommand { id: "app.title_page", label: "Title Page…", menu: "File/Title Page…", shortcut: Some("Cmd+Shift+T") },
     AppCommand {
@@ -94,6 +94,7 @@ const APP_COMMANDS: [AppCommand; 52] = [
     AppCommand { id: "app.underline", label: "Underline", menu: "Format/Underline", shortcut: Some("Cmd+U") },
     AppCommand { id: "view.navigator", label: "Scene Navigator", menu: "View/Scene Navigator", shortcut: Some("Cmd+Shift+N") },
     AppCommand { id: "view.focus", label: "Focus Mode", menu: "View/Focus Mode", shortcut: Some("Cmd+Shift+F") },
+    AppCommand { id: "app.writing_goal", label: "Writing Goal…", menu: "View/Writing Goal…", shortcut: None },
     AppCommand { id: "view.page_view", label: "Page View", menu: "View/Page View", shortcut: Some("Cmd+Shift+P") },
     AppCommand { id: "view.formatting_marks", label: "Show Formatting Marks", menu: "View/Show Formatting Marks", shortcut: None },
     AppCommand { id: "view.revisions_all", label: "Show All Revision Sets", menu: "View/Show All Revision Sets", shortcut: None },
@@ -316,6 +317,12 @@ pub struct StorytellerApp {
     /// View > Focus Mode: only the script, no navigator, toolbar or status bar. Not kept between
     /// launches.
     focus: bool,
+    /// View > Writing Goal…'s dialog, while open.
+    goal_dialog: Option<goals::GoalDraft>,
+    /// The goal's starting count, taken when the goal is set or a script is opened.
+    goal_start: Option<u32>,
+    /// The script's word count, and the edit it was counted at.
+    goal_words: Option<(u64, u32)>,
     revisions: Option<RevisionsDraft>,
     scene_number: Option<SceneNumberDraft>,
     find: Option<find_bar::FindBar>,
@@ -452,6 +459,9 @@ impl StorytellerApp {
             pages_confirm: None,
             export_pdf: None,
             focus: false,
+            goal_dialog: None,
+            goal_start: None,
+            goal_words: None,
             revisions: None,
             scene_number: None,
             find: None,
@@ -622,6 +632,7 @@ impl StorytellerApp {
                 self.prefs.update(|p| p.view.navigator = !p.view.navigator);
             }
             "view.focus" => self.focus = !self.focus,
+            "app.writing_goal" => self.open_goal_dialog(),
             "view.page_view" => {
                 self.prefs.update(|p| p.view.page_view = !p.view.page_view);
             }
@@ -1242,6 +1253,12 @@ impl StorytellerApp {
             let hint_label = ui.label(egui::RichText::new(&hint).weak());
             self.automation.add("status.hint", "text", hint, &hint_label);
             ui.separator();
+            if let Some(progress) = self.goal_progress() {
+                let line = progress.line();
+                let label = ui.label(egui::RichText::new(&line).weak());
+                self.automation.add("status.goal", "text", line, &label);
+                ui.separator();
+            }
             // The update's line goes in the status once per change, so other messages still show.
             let update = self.updates.status();
             let line = crate::updates::status_line(&update);
@@ -1319,6 +1336,7 @@ impl StorytellerApp {
         self.title_page_dialog(&ctx);
         self.go_to_dialog(&ctx);
         self.bookmark_dialog(&ctx);
+        self.goal_dialog(&ctx);
         self.lists_window(&ctx);
         self.new_tv_dialog(&ctx);
         self.spelling_dialog(&ctx);
@@ -1438,6 +1456,8 @@ mod dialogs;
 mod documents;
 #[path = "find_bar.rs"]
 mod find_bar;
+#[path = "goals.rs"]
+mod goals;
 #[path = "menus.rs"]
 mod menus;
 #[path = "navigator.rs"]

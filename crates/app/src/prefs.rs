@@ -53,6 +53,26 @@ pub struct General {
     /// Number Scenes leaves out the letters I and O (decision 20, off by default).
     #[serde(default)]
     pub skip_io_letters: bool,
+    /// View > Writing Goal…: the target for a sitting; an amount of 0 is no goal.
+    #[serde(default)]
+    pub writing_goal: WritingGoal,
+}
+
+/// A writing goal: how much to write in one sitting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WritingGoal {
+    pub amount: u32,
+    pub unit: GoalUnit,
+}
+
+/// What a writing goal counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GoalUnit {
+    #[default]
+    Words,
+    Pages,
 }
 
 impl Default for General {
@@ -68,6 +88,7 @@ impl Default for General {
             tv_shape: storyteller_core::model::TvShape::default(),
             spelling_language: String::new(),
             skip_io_letters: false,
+            writing_goal: WritingGoal::default(),
         }
     }
 }

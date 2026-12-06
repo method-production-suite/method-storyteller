@@ -27,6 +27,9 @@ impl StorytellerApp {
 
     pub(super) fn after_open(&mut self) {
         self.recovery_name = self.fresh_recovery_name();
+        // A writing goal counts from the script now open.
+        self.goal_start = None;
+        self.goal_words = None;
         self.view_into_session();
         self.session.invalidate_layout();
         self.editor = EditorState::default();

@@ -376,6 +376,8 @@ and OSF stay ours. In order:
     dropped: a second `quick-xml` version for a small gain.)
 
 ### Smaller items
+- **Writing goals** [have] S. View > Writing Goal…: words or pages in a sitting, counted in the
+  status bar; the target is kept in the settings, never in the script.
 - **Focus mode** [have] S. View > Focus Mode (⌘⇧F): only the script, an error excepted.
 - **Watermarked PDFs** [have] S. File > Export PDF… and `pdf --watermark` print a line of text
   (a reader's name, `CONFIDENTIAL`) large and light across every page.
@@ -416,4 +418,4 @@ and OSF stay ours. In order:
 ## Later
 
 Beat board and outline editor (their `.fdx` data already round-trips), right-to-left page
-layout, iPad, real-time collaboration, breakdown tagging and writing goals.
+layout, iPad, real-time collaboration and breakdown tagging.
