@@ -119,3 +119,16 @@ its data folder, so a crash or a power cut costs at most a minute of work.
 
 Method Storyteller is free and open source, under MIT OR Apache-2.0. It needs no account and
 works offline.
+
+## Breakdown tags
+
+Tag what a scene needs, so Method Schedule's breakdown starts filled in. Select words (`the
+lantern`) or put the caret in one, and choose Production > Tag As… (⌘⌥T). Pick a category
+(Background, Hand props, Wardrobe and the others Method Schedule uses), or type one of your own,
+and name the element. Tagged words get a thin underline in their category's colour. On a scene
+heading with nothing selected, Tag As… tags the whole scene, for something it needs that no
+words name (a wind machine).
+
+Scene Properties lists the scene's breakdown, and Remove takes an element off the scene. File >
+Export for Method Schedule… sends each scene's elements with it. Tags are kept in `.mstory` and
+Open Screenplay Format files; Fountain and `.fdx` leave them out, and saving says so.

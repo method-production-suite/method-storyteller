@@ -11,6 +11,10 @@ for its own version in Help > What's New, once after an update.
   heading, action, character, dialogue or another element by its layout or its shape, and bold,
   italic and underline are kept. The imported script opens unsaved; Save asks where to keep it.
   From a word processor, save the script as RTF first.
+- Breakdown tags: Production > Tag As… tags words, or a whole scene, as an element a production
+  needs (a prop, a costume, twelve extras) in a category. Scene Properties lists each scene's
+  breakdown, and File > Export for Method Schedule… sends it with the scenes. Earlier versions
+  open a tagged script and keep the tags, without showing them.
 - View > Writing Goal… sets a number of words or pages to write in a sitting, and the status
   bar counts toward it.
 - View > Focus Mode (⌘⇧F) shows only the script: the navigator, toolbar and status bar step

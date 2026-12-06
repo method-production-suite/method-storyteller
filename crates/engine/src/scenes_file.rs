@@ -64,6 +64,18 @@ struct Scene {
     color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     act: Option<String>,
+    /// The scene's breakdown (decision 31): each element its paragraphs tag, once.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<SceneTag>,
+}
+
+#[derive(Debug, Serialize)]
+struct SceneTag {
+    id: String,
+    category: String,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quantity: Option<u32>,
 }
 
 /// A title-page field as one line of plain text, or nothing when it is empty.
@@ -112,6 +124,16 @@ fn scene(session: &Session, row: SceneRow, act: Option<String>) -> Scene {
         summary: text(&meta.summary),
         color: meta.rgb().map(|(r, g, b)| format!("#{r:02X}{g:02X}{b:02X}")),
         act,
+        tags: if row.omitted {
+            Vec::new()
+        } else {
+            session
+                .script
+                .scene_breakdown(row.element)
+                .into_iter()
+                .map(|e| SceneTag { id: e.id.clone(), category: e.category.clone(), name: e.name.clone(), quantity: e.quantity.filter(|q| *q > 1) })
+                .collect()
+        },
         heading: row.heading,
     }
 }

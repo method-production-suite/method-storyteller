@@ -1335,3 +1335,38 @@ fn a_writing_goal_counts_from_when_it_was_set() {
     harness.run_steps(4);
     assert_eq!(goal(&harness).as_deref(), Some("Goal: 0 of 5 words"));
 }
+
+#[test]
+fn tag_as_tags_the_caret_word_and_the_scene_lists_it() {
+    let (mut harness, _file) = harness("INT. HUT - DAY\n\nNora trims the lantern.\n");
+    harness.run_steps(3);
+    let action = harness.state().session.script.elements.iter().position(|e| e.text.starts_with("Nora")).unwrap();
+    let at = harness.state().session.script.elements[action].text.find("lantern").unwrap() + 2;
+    // The caret in the word, with nothing selected (the editor's own cursor elsewhere).
+    harness.state_mut().editor.cursor = None;
+    harness.state_mut().session.caret = storyteller_engine::Caret { element: action, offset: at };
+    harness.state_mut().open_tag_dialog();
+    harness.run_steps(3);
+    let draft = harness.state().tag_dialog.as_ref().expect("the dialog opens");
+    assert_eq!(draft.name, "lantern", "the caret's word");
+    assert_eq!(draft.what, "“lantern”");
+    harness.state_mut().tag_dialog.as_mut().unwrap().category = "Hand props".into();
+    let ok = harness.state().automation.find("dialog.tag.ok").map(|w| w.rect.center()).unwrap();
+    let press = |pressed| egui::Event::PointerButton { pos: ok, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    harness.input_mut().events.extend([egui::Event::PointerMoved(ok), press(true)]);
+    harness.step();
+    harness.input_mut().events.push(press(false));
+    harness.run_steps(4);
+    assert!(harness.state().tag_dialog.is_none(), "it closes");
+    let script = &harness.state().session.script;
+    assert_eq!(script.breakdown.elements.len(), 1);
+    assert_eq!(script.elements[action].tags[0].range, Some((15, 22)));
+    assert_eq!(script.scene_breakdown(0)[0].name, "lantern");
+
+    // On a scene heading with nothing selected, the scene itself.
+    harness.state_mut().editor.cursor = None;
+    harness.state_mut().session.caret = storyteller_engine::Caret { element: 0, offset: 0 };
+    harness.state_mut().open_tag_dialog();
+    let draft = harness.state().tag_dialog.as_ref().unwrap();
+    assert_eq!((draft.range, draft.what.as_str()), (None, "The whole scene"));
+}

@@ -273,6 +273,13 @@ pub fn save_warnings(script: &Script, format: FileFormat) -> Vec<String> {
         }
         FileFormat::Fdx | FileFormat::Pdf | FileFormat::Mstory => {}
     }
+    // Breakdown tags live in Open Screenplay Format (decision 31); Fountain has no place for
+    // them, and the .fdx shape is not known yet (the parity session's question 2).
+    let tags = script.elements.iter().map(|e| e.tags.len()).sum::<usize>();
+    if tags > 0 && matches!(format, FileFormat::Fountain | FileFormat::Fdx) {
+        let why = if format == FileFormat::Fountain { "Fountain has no place for them" } else { "Method Storyteller does not write .fdx tags yet" };
+        warnings.push(format!("{} will be left out ({why})", plural(tags, "breakdown tag", "breakdown tags")));
+    }
     if format == FileFormat::Fountain {
         let bookmarks = script.elements.iter().filter(|e| e.bookmark.is_some()).count();
         if bookmarks > 0 {

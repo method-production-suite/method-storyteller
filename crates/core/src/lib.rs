@@ -6,6 +6,7 @@
 //! here panics.
 
 pub mod autocomplete;
+pub mod breakdown;
 pub mod fdx;
 pub mod format;
 pub mod fountain;

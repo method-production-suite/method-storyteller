@@ -360,7 +360,7 @@ Each scene, in order:
 | `summary` | optional | The scene's summary |
 | `color` | optional | The scene's colour, `#RRGGBB` |
 | `act` | optional | The TV act it is in, such as `ACT ONE` |
-| `tags` | reserved | Production tags, `[{"category", "name"}]`, the shape of Method Schedule's tagged `.fdx` import. Not written in version 1; the name is kept for them. The proposed shape, with `id` and `quantity`, is in research/breakdown-tagging.md (decision 31) |
+| `tags` | optional | The scene's breakdown (decision 31, added 2026-12-05): `[{"id", "category", "name", "quantity"}]`, each element its paragraphs tag, once, in category order and then by first appearance. `id` is the element's Storyteller id, unique in the script and kept through renames; `quantity` only when more than one. Left out when the scene has none. Cast stays in `cast` and `nonspeaking`. Method Schedule adds what is new on re-import and lists what is no longer tagged rather than removing it (research/breakdown-tagging.md) |
 
 How Method Schedule reads it, for the record: `number` is the sheet's scene number (`index`
 when there is none, and the import says so); `eighths` the page length; `int_ext`, `set` and
@@ -382,8 +382,8 @@ EXT., so a heading without them goes whole and Method Schedule splits it as its 
 does. `act` is the last New Act line before the scene, until its End of Act. `source_hash` is
 64-bit FNV-1a over the script as Fountain text and everything the file says but `generated`:
 any edit, even one that leaves every length alone, changes it, and an update that changes only
-how the app holds a script does not. `story_day`, `nonspeaking` and `tags` are not
-written yet. Checked on the private corpus: all 108 scripts write a file, and Method Schedule's
+how the app holds a script does not. `story_day` and `nonspeaking` are not
+written yet; `tags` is (decision 31). Checked on the private corpus: all 108 scripts write a file, and Method Schedule's
 `import` reads each one (9,052 scenes, no nulls, every total the sum of its scenes).
 
 ## 5. What `production.json` holds

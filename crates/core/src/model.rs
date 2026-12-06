@@ -373,6 +373,9 @@ pub struct Element {
     /// The name of the bookmark on this paragraph, for Go To. Never printed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bookmark: Option<String>,
+    /// Breakdown tags on this paragraph or its words (decision 31, [`crate::breakdown`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<crate::breakdown::Tag>,
 }
 
 /// What an omitted scene's heading says.
@@ -833,6 +836,7 @@ impl Element {
             scene: SceneMeta::default(),
             omitted: None,
             bookmark: None,
+            tags: Vec::new(),
             deletions: Vec::new(),
         };
         if kind == ElementKind::Section {
@@ -924,6 +928,14 @@ impl Element {
             if let Some((from, to)) = note.range {
                 note.range =
                     Some(if from == to { (edit.start(from), edit.start(from)) } else { (edit.start(from), edit.end(to).max(edit.start(from))) });
+            }
+        }
+        // A tag whose words are all gone stays on the paragraph, tied to none of its words, so
+        // the element is not lost from the scene's breakdown.
+        for tag in &mut self.tags {
+            if let Some((from, to)) = tag.range {
+                let (from, to) = (edit.start(from), edit.end(to).max(edit.start(from)));
+                tag.range = (to > from).then_some((from, to));
             }
         }
     }
@@ -1023,6 +1035,22 @@ impl Element {
         let (stay, moved): (Vec<PageStart>, Vec<PageStart>) = self.page_starts.drain(..).partition(|p| p.at < at || p.at == 0);
         self.page_starts = stay;
         into.page_starts.extend(moved.into_iter().map(|p| PageStart { at: p.at - at, ..p }));
+        // A tag goes with its words; one across the split is cut at it, a part on each side.
+        let mut kept = Vec::new();
+        for tag in self.tags.drain(..) {
+            match tag.range {
+                None => kept.push(tag),
+                Some((from, to)) => {
+                    if from < at {
+                        kept.push(crate::breakdown::Tag { range: Some((from, to.min(at))), ..tag.clone() });
+                    }
+                    if to > at {
+                        into.tags.push(crate::breakdown::Tag { range: Some((from.saturating_sub(at), to - at)), ..tag });
+                    }
+                }
+            }
+        }
+        self.tags = kept;
     }
 
     /// Takes `other`'s anchors (the paragraph a Backspace joined on), placed `at` printed
@@ -1037,6 +1065,12 @@ impl Element {
             n.range = Some(n.range.map_or((at, at), |(from, to)| (at.saturating_add(from), at.saturating_add(to))));
             n
         }));
+        for mut tag in other.tags.drain(..) {
+            tag.range = tag.range.map(|(from, to)| (at.saturating_add(from), at.saturating_add(to)));
+            if !self.tags.contains(&tag) {
+                self.tags.push(tag);
+            }
+        }
     }
 
     /// A cursor over the revised spans, for walking the text from start to end.
@@ -1220,6 +1254,9 @@ pub struct Script {
     /// The autocomplete lists kept in the script (see [`crate::autocomplete::Lists`]).
     #[serde(default, skip_serializing_if = "crate::autocomplete::Lists::is_empty")]
     pub lists: crate::autocomplete::Lists,
+    /// The breakdown's elements and categories (decision 31, [`crate::breakdown`]).
+    #[serde(default, skip_serializing_if = "crate::breakdown::Breakdown::is_empty")]
+    pub breakdown: crate::breakdown::Breakdown,
 }
 
 impl Script {
@@ -1364,6 +1401,31 @@ impl Script {
     /// Indices of every scene heading.
     pub fn scene_indices(&self) -> Vec<usize> {
         self.elements.iter().enumerate().filter(|(_, element)| element.kind == ElementKind::SceneHeading).map(|(index, _)| index).collect()
+    }
+
+    /// The breakdown of the scene headed at `heading`: each element its paragraphs tag, once, in
+    /// category order and then by first appearance. Tags naming no element are passed over.
+    pub fn scene_breakdown(&self, heading: usize) -> Vec<&crate::breakdown::BreakdownElement> {
+        let end = self
+            .elements
+            .iter()
+            .enumerate()
+            .skip(heading + 1)
+            .find(|(_, e)| e.kind == ElementKind::SceneHeading)
+            .map_or(self.elements.len(), |(i, _)| i);
+        let mut found: Vec<&crate::breakdown::BreakdownElement> = Vec::new();
+        for element in self.elements.get(heading..end).unwrap_or_default() {
+            for tag in &element.tags {
+                if let Some(item) = self.breakdown.element(&tag.element)
+                    && !found.iter().any(|f| f.id == item.id)
+                {
+                    found.push(item);
+                }
+            }
+        }
+        // A stable sort keeps first appearance within a category.
+        found.sort_by_key(|item| self.breakdown.category_rank(&item.category));
+        found
     }
 
     /// Number every scene heading 1, 2, 3… When `keep_existing` is set, headings that

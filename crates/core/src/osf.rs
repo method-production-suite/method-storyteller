@@ -89,6 +89,94 @@ fn lists_xml(lists: &crate::autocomplete::Lists) -> String {
     out
 }
 
+/// Our section for the breakdown's elements and categories (decision 31).
+const BREAKDOWN_SECTION: &str = "method_storyteller_breakdown";
+/// Our element for a breakdown tag on a paragraph or its words.
+const TAG_MARKER: &str = "method_storyteller_tag";
+
+/// The breakdown from our section.
+fn read_breakdown(raw: &str) -> crate::breakdown::Breakdown {
+    use crate::breakdown::{BreakdownElement, Category, MAX_BREAKDOWN};
+    let mut breakdown = crate::breakdown::Breakdown::default();
+    for (n, (tag, attributes)) in tags(raw).into_iter().enumerate() {
+        let text = |name: &str| get(&attributes, name).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+        match tag.as_str() {
+            _ if n == 0 => breakdown.last_id = get(&attributes, "last_id").and_then(|v| v.parse().ok()).unwrap_or(0),
+            "category" if breakdown.categories.len() < MAX_BREAKDOWN => {
+                if let Some(name) = text("name") {
+                    breakdown.categories.push(Category { name, color: text("color") });
+                }
+            }
+            "element" if breakdown.elements.len() < MAX_BREAKDOWN => {
+                if let (Some(id), Some(category), Some(name)) = (text("id"), text("category"), text("name"))
+                    && breakdown.element(&id).is_none()
+                {
+                    let quantity = get(&attributes, "quantity").and_then(|q| q.parse().ok()).filter(|q| *q > 1);
+                    breakdown.elements.push(BreakdownElement { id, category, name, quantity });
+                }
+            }
+            _ => {}
+        }
+    }
+    breakdown
+}
+
+/// Our section for the breakdown.
+fn breakdown_xml(breakdown: &crate::breakdown::Breakdown) -> String {
+    let mut out = format!("<{BREAKDOWN_SECTION} last_id=\"{}\">\n", breakdown.last_id);
+    for category in &breakdown.categories {
+        out.push_str("    <category");
+        write_attr("name", &category.name, &mut out);
+        if let Some(color) = &category.color {
+            write_attr("color", color, &mut out);
+        }
+        out.push_str("/>\n");
+    }
+    for element in &breakdown.elements {
+        out.push_str("    <element");
+        write_attr("id", &element.id, &mut out);
+        write_attr("category", &element.category, &mut out);
+        write_attr("name", &element.name, &mut out);
+        if let Some(quantity) = element.quantity {
+            write_attr("quantity", &quantity.to_string(), &mut out);
+        }
+        out.push_str("/>\n");
+    }
+    out.push_str(&format!("  </{BREAKDOWN_SECTION}>"));
+    out
+}
+
+/// A tag from one of our paragraph elements. Its range is checked against the words it was
+/// written with: when they are not there (the text was edited in another app), the words are
+/// looked for in the paragraph, and a tag whose words are gone stays on the paragraph, tied to
+/// none of its words.
+fn read_tag(attributes: &[(String, String)], plain: &str) -> Option<crate::breakdown::Tag> {
+    let element = get(attributes, "element").map(str::trim).filter(|e| !e.is_empty())?.to_string();
+    let number = |name: &str| get(attributes, name).and_then(|v| v.parse::<u32>().ok());
+    let words = get(attributes, "text").unwrap_or_default();
+    let chars: Vec<char> = plain.chars().collect();
+    let slice = |from: u32, to: u32| chars.get(from as usize..to as usize).map(|c| c.iter().collect::<String>());
+    let range = match (number("at"), number("length")) {
+        (Some(at), Some(length)) if length > 0 => {
+            let to = at.saturating_add(length);
+            if words.is_empty() || slice(at, to).as_deref() == Some(words) { slice(at, to).map(|_| (at, to)) } else { found(&chars, words) }
+        }
+        _ => None,
+    };
+    Some(crate::breakdown::Tag { element, range })
+}
+
+/// Where `words` first appear in `chars`, in characters.
+fn found(chars: &[char], words: &str) -> Option<(u32, u32)> {
+    let needle: Vec<char> = words.chars().collect();
+    if needle.is_empty() || needle.len() > chars.len() {
+        return None;
+    }
+    let at = chars.windows(needle.len()).position(|w| w == needle.as_slice())?;
+    let at = u32::try_from(at).ok()?;
+    Some((at, at.saturating_add(u32::try_from(needle.len()).ok()?)))
+}
+
 /// Our element for a paragraph's bookmark, by name.
 const BOOKMARK_MARKER: &str = "method_storyteller_bookmark";
 /// Our element for a place revised text was deleted, which OSF's own marks may not say.
@@ -464,6 +552,7 @@ pub fn parse(source: &str) -> Result<Script, CoreError> {
     let format = crate::format::from_osf(section("settings"), section("styles"))?;
     let spelling_ignored = section("spelling").map(|raw| crate::fdx::ignored_words(raw, "ignored", crate::MAX_ELEMENTS)).unwrap_or_default();
     let lists = section(LISTS_SECTION).map(read_lists).unwrap_or_default();
+    let breakdown = section(BREAKDOWN_SECTION).map(read_breakdown).unwrap_or_default();
     let mut document = OsfDocument {
         version,
         sections: Vec::new(),
@@ -494,7 +583,7 @@ pub fn parse(source: &str) -> Result<Script, CoreError> {
             document.sections.push(OsfSection::Raw(section.raw.clone()));
         }
     }
-    Ok(Script { title_page, elements, revisions, format, osf: Some(Box::new(document)), spelling_ignored, lists, ..Script::default() })
+    Ok(Script { title_page, elements, revisions, format, osf: Some(Box::new(document)), spelling_ignored, lists, breakdown, ..Script::default() })
 }
 
 fn read_para(
@@ -583,6 +672,17 @@ fn read_para(
     if let Some(bookmark) = tags(&para.children).into_iter().find(|(tag, _)| tag == BOOKMARK_MARKER).map(|(_, a)| a) {
         element.bookmark = get(&bookmark, "name").filter(|name| !name.trim().is_empty()).map(str::to_string);
     }
+    let plain = inline::plain(&element.text);
+    for (_, attributes) in tags(&para.children).into_iter().filter(|(tag, _)| tag == TAG_MARKER) {
+        if element.tags.len() >= MAX_ELEMENTS {
+            return Err(CoreError::TooManyElements);
+        }
+        if let Some(tag) = read_tag(&attributes, &plain)
+            && !element.tags.contains(&tag)
+        {
+            element.tags.push(tag);
+        }
+    }
     // Locked pages: a page starts with the paragraph whose page number changes, unless our own
     // page elements say exactly which pages start in it.
     if let Some(current) = page.as_mut() {
@@ -643,6 +743,7 @@ fn strip_ours(children: &str) -> String {
                             | "method_storyteller_omitted"
                             | "method_storyteller_bookmark"
                             | "method_storyteller_deletion"
+                            | "method_storyteller_tag"
                     ) =>
             {
                 out.push_str(children.get(from..before).unwrap_or_default());
@@ -1321,6 +1422,19 @@ fn write_para(element: &Element, extras: &ParaExtras, spelling: Spelling, styles
         write_attr("name", name, out);
         out.push_str("/>\n");
     }
+    if !element.tags.is_empty() {
+        let chars: Vec<char> = inline::plain(&element.text).chars().collect();
+        for tag in &element.tags {
+            out.push_str(&format!("      <{TAG_MARKER}"));
+            write_attr("element", &tag.element, out);
+            if let Some((from, to)) = tag.range {
+                let words: String = chars.get(from as usize..(to as usize).min(chars.len())).unwrap_or_default().iter().collect();
+                out.push_str(&format!(" at=\"{from}\" length=\"{}\"", to.saturating_sub(from)));
+                write_attr("text", &words, out);
+            }
+            out.push_str("/>\n");
+        }
+    }
     if !element.notes.is_empty() {
         for text in runs.iter().filter(|r| r.note).map(|r| r.text.as_str()) {
             out.push_str(&format!("      <{NOTE_MARKER}"));
@@ -1446,6 +1560,7 @@ pub fn write(script: &Script) -> String {
             let (mut settings_written, mut styles_written, mut spelling_written) = (false, false, false);
             let mut lists_written = false;
             let mut autocomplete_written = false;
+            let mut breakdown_written = false;
             for section in &document.sections {
                 match section {
                     OsfSection::Paragraphs => {
@@ -1486,6 +1601,13 @@ pub fn write(script: &Script) -> String {
                             name if name == key(LISTS_SECTION) => {
                                 autocomplete_written = true;
                                 if document.lists == script.lists { raw.to_string() } else { lists_xml(&script.lists) }
+                            }
+                            name if name == key(BREAKDOWN_SECTION) => {
+                                breakdown_written = true;
+                                if script.breakdown.is_empty() {
+                                    continue;
+                                }
+                                breakdown_xml(&script.breakdown)
                             }
                             "spelling" => {
                                 spelling_written = true;
@@ -1528,6 +1650,9 @@ pub fn write(script: &Script) -> String {
             if !autocomplete_written && !script.lists.is_empty() {
                 out.push_str(&format!("  {}\n", lists_xml(&script.lists)));
             }
+            if !breakdown_written && !script.breakdown.is_empty() {
+                out.push_str(&format!("  {}\n", breakdown_xml(&script.breakdown)));
+            }
         }
         None => {
             out.push_str("<document type=\"Open Screenplay Format document\" version=\"30\">\n");
@@ -1554,6 +1679,9 @@ pub fn write(script: &Script) -> String {
             }
             if !script.lists.is_empty() {
                 out.push_str(&format!("  {}\n", lists_xml(&script.lists)));
+            }
+            if !script.breakdown.is_empty() {
+                out.push_str(&format!("  {}\n", breakdown_xml(&script.breakdown)));
             }
         }
     }

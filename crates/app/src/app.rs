@@ -42,7 +42,7 @@ const GO_TO_KEY: &str = if cfg!(target_os = "macos") { "Cmd+Alt+G" } else { "Cmd
 const FIND_NEXT_KEY: &str = if cfg!(target_os = "macos") { "Cmd+G" } else { "F3" };
 const FIND_PREVIOUS_KEY: &str = if cfg!(target_os = "macos") { "Cmd+Shift+G" } else { "Shift+F3" };
 
-const APP_COMMANDS: [AppCommand; 53] = [
+const APP_COMMANDS: [AppCommand; 54] = [
     AppCommand { id: "app.close", label: "Close", menu: "File/Close", shortcut: Some("Cmd+W") },
     AppCommand { id: "app.title_page", label: "Title Page…", menu: "File/Title Page…", shortcut: Some("Cmd+Shift+T") },
     AppCommand {
@@ -82,6 +82,7 @@ const APP_COMMANDS: [AppCommand; 53] = [
         shortcut: None,
     },
     AppCommand { id: "app.reports", label: "Reports…", menu: "Production/Reports…", shortcut: None },
+    AppCommand { id: "app.tag_as", label: "Tag As…", menu: "Production/Tag As…", shortcut: Some("Cmd+Alt+T") },
     AppCommand { id: "app.edit_scene_number", label: "Edit Scene Number…", menu: "Production/Edit Scene Number…", shortcut: None },
     AppCommand { id: "app.revisions", label: "Revisions…", menu: "Production/Revisions…", shortcut: None },
     AppCommand { id: "app.mark_revised", label: "Mark Revised", menu: "Production/Mark Revised", shortcut: Some("Cmd+CloseBracket") },
@@ -323,6 +324,10 @@ pub struct StorytellerApp {
     goal_start: Option<u32>,
     /// The script's word count, and the edit it was counted at.
     goal_words: Option<(u64, u32)>,
+    /// Production > Tag As…'s dialog, while open.
+    tag_dialog: Option<tagging::TagDraft>,
+    /// The category last tagged with, offered first next time.
+    last_tag_category: Option<String>,
     revisions: Option<RevisionsDraft>,
     scene_number: Option<SceneNumberDraft>,
     find: Option<find_bar::FindBar>,
@@ -462,6 +467,8 @@ impl StorytellerApp {
             goal_dialog: None,
             goal_start: None,
             goal_words: None,
+            tag_dialog: None,
+            last_tag_category: None,
             revisions: None,
             scene_number: None,
             find: None,
@@ -633,6 +640,7 @@ impl StorytellerApp {
             }
             "view.focus" => self.focus = !self.focus,
             "app.writing_goal" => self.open_goal_dialog(),
+            "app.tag_as" => self.open_tag_dialog(),
             "view.page_view" => {
                 self.prefs.update(|p| p.view.page_view = !p.view.page_view);
             }
@@ -1337,6 +1345,7 @@ impl StorytellerApp {
         self.go_to_dialog(&ctx);
         self.bookmark_dialog(&ctx);
         self.goal_dialog(&ctx);
+        self.tag_dialog(&ctx);
         self.lists_window(&ctx);
         self.new_tv_dialog(&ctx);
         self.spelling_dialog(&ctx);
@@ -1464,6 +1473,8 @@ mod menus;
 mod navigator;
 #[path = "sample.rs"]
 mod sample;
+#[path = "tagging.rs"]
+mod tagging;
 pub use sample::StartFlags;
 
 #[path = "spelling.rs"]

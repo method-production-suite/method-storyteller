@@ -138,8 +138,10 @@ says otherwise.
     elements (props, wardrobe, background…) and send each scene's elements to Method Schedule.
     Adds to what the `.mstory` file holds (no break: 0.8.0 opens such a file and keeps the tags,
     though it cannot show or move them), and adds a Storyteller id to Method Schedule's
-    elements. **Recommend: build it**, as [research/breakdown-tagging.md](research/breakdown-tagging.md)
-    sets out, with Method Schedule's answers. Waits on the owner's yes; nothing built yet.
+    elements. **Decided by the owner, 2026-12-05** (through MOrg, asked "Build it as
+    recommended?"): "Yes, build it (Recommended)". Built as
+    [research/breakdown-tagging.md](research/breakdown-tagging.md) sets out: Production > Tag As…,
+    the breakdown in Scene Properties, and `tags` in the Method Schedule export.
 12. **Rank for `.osf` in the Finder.** **Decided by the owner, 2026-10-18: Default**, like
    `.fountain` and `.fdx`: open formats, so the app claims none of them as their owner.
 
@@ -382,6 +384,9 @@ and OSF stay ours. In order:
     dropped: a second `quick-xml` version for a small gain.)
 
 ### Smaller items
+- **Breakdown tagging** [have] M (decision 31). Tag words or a scene as elements by category;
+  kept in the `.mstory` file's `script.osf`; sent to Method Schedule in `.mscenes` `tags`.
+  `.fdx` tags wait on the parity session's question 2.
 - **Writing goals** [have] S. View > Writing Goal…: words or pages in a sitting, counted in the
   status bar; the target is kept in the settings, never in the script.
 - **Focus mode** [have] S. View > Focus Mode (⌘⇧F): only the script, an error excepted.
@@ -424,4 +429,4 @@ and OSF stay ours. In order:
 ## Later
 
 Beat board and outline editor (their `.fdx` data already round-trips), right-to-left page
-layout, iPad, real-time collaboration and breakdown tagging.
+layout, iPad and real-time collaboration.

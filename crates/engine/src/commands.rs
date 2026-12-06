@@ -501,7 +501,7 @@ macro_rules! convert_command {
 
 /// Every command, in menu order: each area's list in turn.
 fn all_commands() -> Vec<Command> {
-    [file_commands(), editing_commands(), element_commands(), list_commands(), production_commands(), view_commands()].concat()
+    [file_commands(), editing_commands(), element_commands(), list_commands(), tag_commands(), production_commands(), view_commands()].concat()
 }
 
 /// The parameters several commands share.
@@ -532,6 +532,8 @@ mod file_commands;
 mod lists;
 #[path = "production.rs"]
 mod production;
+#[path = "tags.rs"]
+mod tags;
 #[path = "view.rs"]
 mod view;
 
@@ -541,4 +543,5 @@ use elements::*;
 use file_commands::*;
 use lists::*;
 use production::*;
+use tags::*;
 use view::*;
