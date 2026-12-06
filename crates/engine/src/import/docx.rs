@@ -45,14 +45,14 @@ pub fn from_docx(bytes: &[u8]) -> Result<Script, FileError> {
     }
     // A protected .docx is not a ZIP but an encrypted file inside Word's older container.
     if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
-        return Err(refused("it has a password, or was saved by an older Word; save it from Word as .docx with no password"));
+        return Err(refused("it has a password, or is in an older format; save it again as .docx with no password"));
     }
     if !container::is_zip(bytes) {
-        return Err(refused("it is not a Word document"));
+        return Err(refused("it is not a .docx document"));
     }
     let archive = Archive(container::read_members(bytes).map_err(FileError::Archive)?);
     let root = archive.relations("")?;
-    let main = root.iter().find(|r| r.kind == "officeDocument").map(|r| r.target.clone()).ok_or_else(|| refused("it is not a Word document"))?;
+    let main = root.iter().find(|r| r.kind == "officeDocument").map(|r| r.target.clone()).ok_or_else(|| refused("it is not a .docx document"))?;
     let relations = archive.relations(&main)?;
     let part = |kind: &str| relations.iter().find(|r| r.kind == kind).map(|r| archive.text(&r.target)).transpose();
 
@@ -88,7 +88,7 @@ pub fn from_docx(bytes: &[u8]) -> Result<Script, FileError> {
 
     let document = read_part(&archive.text(&main)?, &mut notes)?;
     if document.root != "document" {
-        return Err(refused("it is not a Word document"));
+        return Err(refused("it is not a .docx document"));
     }
     let mut blocks: Vec<Block> = vec![Vec::new()];
     let aside = |blocks: &mut Vec<Block>, text: String| {
@@ -223,7 +223,7 @@ fn walk(xml: &str, mut visit: impl FnMut(At<'_>, &[String]) -> Result<(), FileEr
                 };
                 visit(At::Text(&text), &stack)?;
             }
-            Event::DocType(_) => return Err(damaged("a document type, which Word documents never have")),
+            Event::DocType(_) => return Err(damaged("a document type, which .docx documents never have")),
             Event::Eof if stack.is_empty() => return Ok(()),
             Event::Eof => return Err(damaged("the document stops part way")),
             _ => {}
@@ -614,7 +614,7 @@ fn read_part(xml: &str, notes: &mut BTreeMap<(&'static str, Rc<str>), String>) -
                     return Ok(());
                 }
                 match tag {
-                    "altChunk" | "subDoc" => return Err(refused("part of it is kept in another document; save it from Word as one document")),
+                    "altChunk" | "subDoc" => return Err(refused("part of it is kept in another document; save it again as one document")),
                     "AlternateContent" => choices.push(read),
                     "footnote" | "endnote" | "comment" => item = id(attributes, "id")?,
                     "p" => open.push(ReadPara { item: item.clone(), ..ReadPara::default() }),

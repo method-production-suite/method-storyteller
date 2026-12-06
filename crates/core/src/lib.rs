@@ -37,7 +37,7 @@ pub enum CoreError {
     TooManyElements,
     #[error("the file is not valid UTF-8 text")]
     NotUtf8,
-    #[error("the file is not a Final Draft script: {0}")]
+    #[error("the file is not an .fdx script: {0}")]
     NotFdx(String),
     #[error("the file is not an Open Screenplay Format document: {0}")]
     NotOsf(String),
