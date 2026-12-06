@@ -141,7 +141,7 @@ fn speeches_break_where_trying_every_sentence_breaks_them() {
             });
         }
         let cue = block(ElementKind::Character, 1, false, &mut next);
-        let speech = Speech { cue, parts, contd: next(2) == 0, more: false };
+        let speech = Speech { contd_cue: cue.clone().into(), cue, parts, contd: next(2) == 0, more: false };
         let (avail, min, at_top) = (next(58) as u16, 1 + next(2) as u16, next(2) == 0);
         let side = |s: Speech| (s.parts.iter().map(seen).collect::<Vec<_>>(), s.contd, s.more);
         let sides = |split: Option<(Speech, Speech)>| split.map(|(top, rest)| (side(top), side(rest)));

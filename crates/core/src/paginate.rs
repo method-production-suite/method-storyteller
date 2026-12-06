@@ -225,13 +225,24 @@ impl Block {
     }
 
     fn with_source(&self, source: Vec<StyledChar>) -> Self {
-        Block { from: self.from, ..Block::new(self.element, self.kind, self.style, source, self.splittable) }
+        self.part(source, self.from)
     }
 
     /// The text from printed character `start` of this block on, as its own block.
     fn rest_from(&self, start: usize) -> Self {
         let from = self.from.saturating_add(u32::try_from(start).unwrap_or(u32::MAX));
-        Block { from, ..self.with_source(self.source.get(start..).unwrap_or(&[]).to_vec()) }
+        self.part(self.source.get(start..).unwrap_or(&[]).to_vec(), from)
+    }
+
+    /// A part of the element, `from` printed characters into it.
+    fn part(&self, source: Vec<StyledChar>, from: u32) -> Self {
+        let mut part = Block { from, ..Block::new(self.element, self.kind, self.style, source, self.splittable) };
+        if from > 0 && self.kind == ElementKind::Parenthetical {
+            // Only the first line of the whole hangs.
+            let style = ElementStyle { left: self.style.left.saturating_add(1), ..self.style };
+            part.lines = layout_lines(&part.source, style, false);
+        }
+        part
     }
 
     /// Rows the block takes: one a line, with the gaps of a double-spaced element between.
@@ -254,10 +265,24 @@ impl Block {
         let mut rest = self.clone();
         top.lines.truncate(at);
         rest.lines = self.lines.get(at..).unwrap_or(&[]).to_vec();
-        // The rest starts after the top's characters and the spaces the wrap dropped.
-        let taken: usize = top.lines.iter().map(|line| line.chars.len()).sum();
-        let skipped = self.source.get(taken..).unwrap_or(&[]).iter().take_while(|sc| sc.c == ' ').count();
-        rest.from = self.from.saturating_add(u32::try_from(taken + skipped).unwrap_or(u32::MAX));
+        // The rest's text starts where its first line does: past the top's lines, and the spaces
+        // and line breaks between them, which are in none.
+        let starts_at = |place: usize, line: &Line| {
+            let text = self.source.get(place..place + line.chars.len());
+            text.is_some_and(|text| text.iter().zip(&line.chars).all(|(a, b)| a.c == b.c))
+        };
+        let mut start = 0;
+        for (index, line) in self.lines.iter().take(at + 1).enumerate() {
+            while !starts_at(start, line) && self.source.get(start).is_some_and(|sc| matches!(sc.c, ' ' | '\n')) {
+                start += 1;
+            }
+            if index < at {
+                start = (start + line.chars.len()).min(self.source.len());
+            }
+        }
+        top.source.truncate(start);
+        rest.source = self.source.get(start..).unwrap_or(&[]).to_vec();
+        rest.from = self.from.saturating_add(u32::try_from(start).unwrap_or(u32::MAX));
         top.splittable = false;
         rest.splittable = false;
         (top, rest)
@@ -287,6 +312,8 @@ fn layout_lines(source: &[StyledChar], style: ElementStyle, hanging_indent: bool
 #[derive(Clone, Debug)]
 struct Speech {
     cue: Block,
+    /// The cue of the part that runs on to another page, which says it is continued.
+    contd_cue: std::rc::Rc<Block>,
     parts: Vec<Block>,
     /// The cue is a continuation from the previous page: print `NAME (CONT'D)`.
     contd: bool,
@@ -445,8 +472,11 @@ fn wide_cue(cue: Block, layout: &Layout, column: Option<&crate::layout::DualColu
     let room = last.saturating_sub(first).max(cue.style.width);
     let length = u16::try_from(cue.source.len()).unwrap_or(u16::MAX).min(room);
     let left = cue.style.left.min(last.saturating_sub(length)).max(first);
-    let lines = layout_lines(&cue.source, ElementStyle { left, width: room, align: Align::Left, ..cue.style }, false);
-    Block { lines, ..cue }
+    let wide = ElementStyle { left, width: room, align: Align::Left, ..cue.style };
+    let lines = layout_lines(&cue.source, wide, false);
+    // One that does not head its speech is a paragraph like any other, split as it is laid out.
+    let style = if lines.len() > usize::from(MAX_CUE_LINES) { wide } else { cue.style };
+    Block { lines, style, ..cue }
 }
 
 fn speech_at(script: &Script, start: usize, layout: &Layout, column: Option<&crate::layout::DualColumn>) -> (Speech, usize) {
@@ -467,7 +497,14 @@ fn speech_at(script: &Script, start: usize, layout: &Layout, column: Option<&cra
         }
         index += 1;
     }
-    (Speech { cue, parts, contd: false, more: false }, index)
+    let says_so = cue.source.iter().map(|sc| sc.c).collect::<String>().contains(layout.contd.trim_matches(['(', ')']));
+    let contd_cue = if says_so {
+        cue.clone()
+    } else {
+        let source = cue.source.iter().copied().chain(wrap::unstyled(&format!(" {}", layout.contd))).collect();
+        wide_cue(cue.with_source(source), layout, column)
+    };
+    (Speech { cue, contd_cue: contd_cue.into(), parts, contd: false, more: false }, index)
 }
 
 /// The longest a character's name runs, in lines, and still heads its speech.
@@ -588,8 +625,9 @@ fn split_block(block: &Block, avail: u16) -> Option<(Block, Block)> {
 
 /// The two halves of a speech split at `part`, optionally inside that part's text.
 fn speech_halves(speech: &Speech, part: usize, inner: Option<(usize, usize)>) -> (Speech, Speech) {
-    let mut top = Speech { cue: speech.cue.clone(), parts: Vec::new(), contd: speech.contd, more: true };
-    let mut rest = Speech { cue: speech.cue.clone(), parts: Vec::new(), contd: true, more: speech.more };
+    let mut top = Speech { parts: Vec::new(), more: true, ..speech.clone() };
+    let mut rest =
+        Speech { cue: Block::clone(&speech.contd_cue), contd_cue: speech.contd_cue.clone(), parts: Vec::new(), contd: true, more: speech.more };
     for (index, block) in speech.parts.iter().enumerate() {
         match (index.cmp(&part), inner) {
             (std::cmp::Ordering::Less, _) => top.parts.push(block.clone()),
@@ -663,20 +701,26 @@ fn split_speech(speech: &Speech, avail: u16, min_lines: u16, at_top: bool) -> Op
 /// Split a dual-dialogue pair too tall for a page of its own, which `lpp` lines fill: each side
 /// breaks as a speech would, and a side that ends on the page leaves the other to run on alone.
 fn split_dual(left: &Speech, right: &Speech, lpp: u16) -> Option<(Group, Group)> {
-    let side = |speech: &Speech| {
-        if speech.body_height(true) <= lpp {
-            return Some((speech.clone(), None));
-        }
-        let split = split_speech(speech, lpp, 2, true).or_else(|| split_speech(speech, lpp, 1, true));
-        split.or_else(|| force_split_speech(speech, lpp, true)).map(|(top, rest)| (top, Some(rest)))
-    };
-    let ((left, left_rest), (right, right_rest)) = (side(left)?, side(right)?);
-    let rest = match (left_rest, right_rest) {
-        (Some(left), Some(right)) => Group::Dual(left, right),
-        (Some(one), None) | (None, Some(one)) => Group::Speech(one),
-        (None, None) => return None,
-    };
-    Some((Group::Dual(left, right), rest))
+    let ((left, left_rest), (right, right_rest)) = (page_of(left, lpp)?, page_of(right, lpp)?);
+    Some((Group::Dual(left, right), run_on(left_rest, right_rest)?))
+}
+
+/// What of one side of a pair goes on a page of `lpp` lines that the pair starts, and the rest,
+/// if any; `None` when it cannot be split to fit.
+fn page_of(speech: &Speech, lpp: u16) -> Option<(Speech, Option<Speech>)> {
+    if speech.body_height(true) <= lpp {
+        return Some((speech.clone(), None));
+    }
+    let split = split_speech(speech, lpp, 2, true).or_else(|| split_speech(speech, lpp, 1, true));
+    split.or_else(|| force_split_speech(speech, lpp, true)).map(|(top, rest)| (top, Some(rest)))
+}
+
+/// What is left of a pair after a page: both sides, or the one still speaking.
+fn run_on(left: Option<Speech>, right: Option<Speech>) -> Option<Group> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(Group::Dual(left, right)),
+        (one, other) => one.or(other).map(Group::Speech),
+    }
 }
 
 /// Split a speech on line boundaries regardless of sentences (a last resort).
@@ -691,9 +735,14 @@ fn force_split_speech(speech: &Speech, avail: u16, at_top: bool) -> Option<(Spee
         let height = usize::from(part.height());
         if used + height > budget {
             let take = part.lines_in(budget - used);
-            let mut top =
-                Speech { cue: speech.cue.clone(), parts: speech.parts.get(..index).unwrap_or(&[]).to_vec(), contd: speech.contd, more: true };
-            let mut rest = Speech { cue: speech.cue.clone(), parts: Vec::new(), contd: true, more: speech.more };
+            let mut top = Speech { parts: speech.parts.get(..index).unwrap_or(&[]).to_vec(), more: true, ..speech.clone() };
+            let mut rest = Speech {
+                cue: Block::clone(&speech.contd_cue),
+                contd_cue: speech.contd_cue.clone(),
+                parts: Vec::new(),
+                contd: true,
+                more: speech.more,
+            };
             let (part_top, part_rest) = part.split_lines(take);
             if take > 0 {
                 top.parts.push(part_top);
@@ -774,25 +823,13 @@ impl<'a> PageBuilder<'a> {
         let mut row: u16 = 0;
         let cue_above = speech.contd && self.used == 0;
         let role = if speech.contd { LineRole::Contd } else { LineRole::Element(ElementKind::Character) };
-        let mut cue: Vec<(u16, Vec<StyledChar>)> = speech.cue.lines.iter().map(|line| (line.col, line.chars.clone())).collect();
-        if cue.is_empty() {
-            cue.push((speech.cue.style.left, Vec::new()));
-        }
-        let marked = cue.iter().any(|(_, line)| line.iter().map(|sc| sc.c).collect::<String>().contains(self.layout.contd.trim_matches(['(', ')'])));
-        if speech.contd
-            && !marked
-            && let Some((_, last)) = cue.last_mut()
-        {
-            last.push(StyledChar::new(' ', Default::default()));
-            last.extend(wrap::unstyled(&self.layout.contd));
-        }
-        for (index, (col, line)) in cue.iter().enumerate() {
+        for (index, line) in speech.cue.lines.iter().enumerate() {
             if cue_above && index == 0 {
                 // One row above the body, like Final Draft's continued cue.
                 let line_row = self.layout.body_top.saturating_sub(1);
-                self.lines.push(PageLine::new(line_row, *col, line, role, Some(speech.cue.element)));
+                self.lines.push(PageLine::new(line_row, line.col, &line.chars, role, Some(speech.cue.element)));
             } else {
-                self.push_line(*col, line, role, Some(speech.cue.element), row);
+                self.push_line(line.col, &line.chars, role, Some(speech.cue.element), row);
                 row += 1;
             }
         }
@@ -1038,51 +1075,64 @@ fn group_start(group: &Group) -> Option<(usize, u32)> {
     }
 }
 
-/// Where a locked page start falls in a group.
-enum Cut {
-    /// The page starts with the group.
-    Before,
-    /// The page starts inside it: the part before, the part after, and how many printed
-    /// characters of the element the part after leaves out.
-    Inside(Box<(Group, Group)>, u32),
+/// Cuts a speech where a page starts `at` printed characters into element `element`; `None` when
+/// that is where the speech starts.
+fn cut_speech(speech: &Speech, element: usize, at: u32) -> Option<(Speech, Speech)> {
+    let part = speech.parts.iter().position(|p| p.element == element)?;
+    let block = speech.parts.get(part)?;
+    let at = usize::try_from(at.saturating_sub(block.from)).unwrap_or(usize::MAX);
+    if at >= block.source.len() || at == 0 && part == 0 {
+        return None;
+    }
+    let place = (at > 0).then(|| around(&block.source, at));
+    Some(speech_halves(speech, part, place))
 }
 
-/// Cuts `group` where a page starts `at` printed characters into element `element`, which the
-/// group prints.
-fn cut(group: &Group, element: usize, at: u32) -> Cut {
-    let at_usize = usize::try_from(at).unwrap_or(usize::MAX);
-    // The part after starts past the spaces at the cut, and the part before ends before them.
-    let after = |source: &[StyledChar]| at_usize + source.get(at_usize..).unwrap_or(&[]).iter().take_while(|sc| sc.c == ' ').count();
-    let before = |source: &[StyledChar]| at_usize - source.get(..at_usize).unwrap_or(&[]).iter().rev().take_while(|sc| sc.c == ' ').count();
+/// Where the text before a page that starts at `at` ends, and the page's own starts, the spaces
+/// between left out.
+fn around(source: &[StyledChar], at: usize) -> (usize, usize) {
+    let before = source.get(..at).unwrap_or(&[]).iter().rev().take_while(|sc| matches!(sc.c, ' ' | '\n')).count();
+    // Spaces that start a line typed as one are its own.
+    let typed = at.checked_sub(1).and_then(|i| source.get(i)).is_some_and(|sc| sc.c == '\n');
+    let after = source.get(at..).unwrap_or(&[]).iter().take_while(|sc| sc.c == ' ' && !typed).count();
+    (at - before, at + after)
+}
+
+/// Cuts `group` where a locked page starts `at` printed characters into element `element`, which
+/// the group prints: the part before and the part after, or `None` when the page starts with it.
+fn cut(group: &Group, element: usize, at: u32, lpp: u16) -> Option<(Group, Group)> {
     match group {
-        Group::Block(block) if at > 0 && at_usize < block.source.len() => {
-            let start = after(&block.source);
-            let top = block.with_source(block.source.get(..before(&block.source)).unwrap_or(&[]).to_vec());
+        Group::Block(block) => {
+            let at = usize::try_from(at.saturating_sub(block.from)).unwrap_or(usize::MAX);
+            if at == 0 || at >= block.source.len() {
+                return None;
+            }
+            let (end, start) = around(&block.source, at);
+            let top = block.with_source(block.source.get(..end).unwrap_or(&[]).to_vec());
             let mut rest = block.rest_from(start);
             rest.space_before = 0;
-            Cut::Inside(Box::new((Group::Block(top), Group::Block(rest))), u32::try_from(start).unwrap_or(u32::MAX))
+            Some((Group::Block(top), Group::Block(rest)))
         }
-        Group::Speech(speech) => {
-            let Some(part) = speech.parts.iter().position(|p| p.element == element) else { return Cut::Before };
-            let source = speech.parts.get(part).map_or(&[][..], |p| p.source.as_slice());
-            if at == 0 && part > 0 {
-                let (top, rest) = speech_halves(speech, part, None);
-                return Cut::Inside(Box::new((Group::Speech(top), Group::Speech(rest))), 0);
+        Group::Speech(speech) => cut_speech(speech, element, at).map(|(top, rest)| (Group::Speech(top), Group::Speech(rest))),
+        // The lock says where the page starts in one side. The other breaks where it would
+        // without a lock, which is where it did when the page was locked.
+        Group::Dual(left, right) => {
+            let other = |speech: &Speech| page_of(speech, lpp).unwrap_or_else(|| (speech.clone(), None));
+            if let Some((top, rest)) = cut_speech(left, element, at) {
+                let (right, right_rest) = other(right);
+                return Some((Group::Dual(top, right), run_on(Some(rest), right_rest)?));
             }
-            if at == 0 || at_usize >= source.len() {
-                return Cut::Before;
-            }
-            let start = after(source);
-            let (top, rest) = speech_halves(speech, part, Some((before(source), start)));
-            Cut::Inside(Box::new((Group::Speech(top), Group::Speech(rest))), u32::try_from(start).unwrap_or(u32::MAX))
+            let (top, rest) = cut_speech(right, element, at)?;
+            let (left, left_rest) = other(left);
+            Some((Group::Dual(left, top), run_on(left_rest, Some(rest))?))
         }
-        _ => Cut::Before,
+        Group::Break => None,
     }
 }
 
 /// The script's groups cut where each locked page starts: the groups before the first locked
 /// page (normally none), then each locked page's groups with its number.
-fn locked_segments(script: &Script, groups: Vec<Group>) -> Vec<(Option<String>, Vec<Group>)> {
+fn locked_segments(script: &Script, groups: Vec<Group>, lpp: u16) -> Vec<(Option<String>, Vec<Group>)> {
     let mut starts: Vec<(usize, u32, &str)> = script
         .elements
         .iter()
@@ -1097,8 +1147,6 @@ fn locked_segments(script: &Script, groups: Vec<Group>) -> Vec<(Option<String>, 
         let moved = segments.last_mut().and_then(|(_, groups)| if matches!(groups.last(), Some(Group::Break)) { groups.pop() } else { None });
         segments.push((Some(label.to_string()), moved.into_iter().collect()));
     };
-    // Printed characters of an element already left on earlier pages, when a page started inside it.
-    let mut taken: (usize, u32) = (usize::MAX, 0);
     let mut queue: VecDeque<Group> = groups.into();
     while let Some(group) = queue.pop_front() {
         let Some((first, last)) = group_span(&group) else {
@@ -1110,20 +1158,16 @@ fn locked_segments(script: &Script, groups: Vec<Group>) -> Vec<(Option<String>, 
         match starts.peek().copied() {
             Some((element, at, label)) if element <= last => {
                 starts.next();
-                let at = if taken.0 == element { at.saturating_sub(taken.1) } else { at };
-                let before = element < first || (element == first && at == 0);
-                match if before { Cut::Before } else { cut(&group, element, at) } {
-                    Cut::Before => {
+                match if element < first { None } else { cut(&group, element, at, lpp) } {
+                    None => {
                         open(&mut segments, label);
                         queue.push_front(group);
                     }
-                    Cut::Inside(parts, consumed) => {
-                        let (top, rest) = *parts;
+                    Some((top, rest)) => {
                         if let Some((_, groups)) = segments.last_mut() {
                             groups.push(top);
                         }
                         open(&mut segments, label);
-                        taken = if taken.0 == element { (element, taken.1.saturating_add(consumed)) } else { (element, consumed) };
                         queue.push_front(rest);
                     }
                 }
@@ -1151,7 +1195,7 @@ fn paginate_locked(script: &Script, layout: &Layout, groups: Vec<Group>, pages: 
     let mut page = PageBuilder::new(layout, None);
     // Whether `page` is a locked page itself, not one of its A-pages.
     let mut on_locked = false;
-    for (label, segment) in locked_segments(script, groups) {
+    for (label, segment) in locked_segments(script, groups, layout.lines_per_page.max(1)) {
         let Some(label) = label else {
             fill(&mut page, segment.into(), script, pages, element_pages, false);
             continue;
