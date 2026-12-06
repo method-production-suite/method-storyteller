@@ -229,7 +229,7 @@ fn words_outside_the_text_come_in_as_notes() {
 #[test]
 fn what_cannot_come_in_whole_is_refused_with_a_reason() {
     assert!(reason(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1]).contains("password"));
-    assert!(reason(b"INT. HUT - DAY").contains("not a Word document"));
+    assert!(reason(b"INT. HUT - DAY").contains("not a .docx document"));
     assert!(reason(&container::write_document(b"<document/>", &[]).unwrap()).contains("no script"));
     assert!(reason(&docx("<w:altChunk/>", &[])).contains("another document"));
     assert!(matches!(from_docx(&vec![0; MAX_INPUT_BYTES + 1]), Err(FileError::Format(CoreError::TooLarge))));

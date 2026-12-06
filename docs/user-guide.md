@@ -13,13 +13,13 @@ and it shows as `INT. KITCHEN - NIGHT`. Press Enter to write action under it.
 To open a script you already have, choose File > Open (⌘O). Method Storyteller opens Fountain
 (`.fountain`, `.spmd`, `.txt`), Open Screenplay Format (`.osf`), `.fadein` and `.fdx` files.
 
-It also imports scripts typed elsewhere: Word (`.docx`), RTF (`.rtf`), Markdown (`.md`)
-and Highland (`.highland`). Each paragraph becomes an element by its layout or its shape: `INT.` and `EXT.` lines
+It also imports scripts typed elsewhere: `.docx`, RTF (`.rtf`), Markdown (`.md`)
+and `.highland` files. Each paragraph becomes an element by its layout or its shape: `INT.` and `EXT.` lines
 become scene headings, a name in capitals with text under it a character and dialogue, and so
 on. Bold, italic and underline are kept. An imported script opens unsaved, and Save asks where
 to keep it.
 
-A Word script comes in as it reads in Word, with tracked changes taken as accepted. Comments,
+A `.docx` script comes in as it reads in a word processor, with tracked changes taken as accepted. Comments,
 footnotes, hidden text, and running headers and footers become script notes, which never print. Pictures,
 charts and automatic list numbers are left out. Take the password off a protected file first.
 
@@ -94,8 +94,8 @@ Production > Unlock A-Pages takes the newest of those locks away.
 
 ## Save and export
 
-- **File > Save** (⌘S) saves the script. A new script is saved as Fountain unless you choose
-  File > Save New Scripts as Open Screenplay Format.
+- **File > Save** (⌘S) saves the script. A new script is saved as a `.mstory` file unless you choose
+  another format with File > Save New Scripts as….
 - **Fountain** is plain text that any text editor opens. **Open Screenplay Format** is structured
   XML that keeps more production detail. Both are open formats you own.
 - **File > Export PDF** (⌘E) writes a PDF ready to print or send.

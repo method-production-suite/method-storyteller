@@ -220,13 +220,15 @@ says otherwise.
   bookmarks, Show Outline, autocomplete lists, `.highland` import and the faster editor. The
   release workflow runs no tests, so its Windows tests came from the full build on the same
   commit (all three systems green). Nothing waiting.
-- **The next release, 0.8.0: being prepared** (MOrg, 2026-11-21, after the owner's hand test
-  passed and MReview lifted the hold on method-update fa7d430). Called 0.8.0, not 0.7.1, because
-  it adds features: the editor draws its own text (lines break where they print, styles without
-  their marks, capitals by display), Page view carries a split speech on, and stricter updates
-  (code signature, no going backwards, a system-owned app after an administrator install). Notes
-  in `docs/releases/0.8.0.md`. Next: the release-prep PR (it changes `Cargo.lock`, so MReview
-  merges it), the rehearsal on that commit, then the tag question to the owner through MOrg.
+- **v0.8.0:** published 2026-11-20 (tag `v0.8.0` on `bd37199`): the editor draws its own text, Page view carries a split
+  speech on, and stricter updates. Nothing waiting.
+- **The next release, 0.9.0: aimed at 2026-12-16** (MOrg, 2026-12-06), with the print fix as its
+  headline: in some scripts 0.8.0 and earlier left words off the printed page. Also Word, RTF and Markdown
+  import, breakdown tags, the writing goal, focus mode and watermarks; notes in
+  `docs/releases/0.9.0.md`. The release PR goes to MReview by 14 December, and only fixes go in
+  after that. The rehearsal and the full build start after 08:29 PST on the 16th, when
+  pin-project-lite 0.2.19 turns 14 days old; then MOrg asks the owner, naming the version and the
+  commit. The Word test above is wanted first but holds nothing up.
 
 ### Deferred (the owner, 2026-10-20)
 
