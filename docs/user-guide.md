@@ -76,7 +76,9 @@ or the pages of a range of scenes such as `12-15`. **Clean copy** prints the sam
 marks, labels or colours; **Coloured revised pages** prints revised pages in their set's colour
 (otherwise every page is white, for coloured paper). **Watermark** prints a line of text, such as
 a reader's name or `CONFIDENTIAL`, large and light across every page, under the script. It is
-not kept: each export asks again. From the command line:
+not kept: each export asks again. It prints in Courier Prime, like the script, so it takes the
+letters of Latin-alphabet languages; letters that font does not have (Chinese, Japanese, Arabic,
+Hebrew and others) print as blanks. From the command line:
 `method-storyteller pdf script.fountain --watermark "READER COPY"`.
 
 Production > Lock Pages keeps every page's number from then on, and offers to turn on Revision
