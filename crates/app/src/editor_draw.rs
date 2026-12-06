@@ -185,6 +185,8 @@ pub(super) fn revision_marks(
 
 /// A range of bytes in a paragraph's text, if there is one.
 pub(super) type TextRange = Option<(usize, usize)>;
+/// Ranges of bytes in a paragraph's text, each with a colour.
+pub(super) type InkedRanges = [(usize, usize, Color32)];
 
 /// How one character on screen is drawn: bold, italic and underlined text in Courier Prime's
 /// own faces, notes (and the markup, while it shows) faint; the current find match (or spelling
@@ -194,8 +196,8 @@ pub(super) type TextRange = Option<(usize, usize)>;
 pub(super) fn char_format(
     c: &ShownChar,
     (marked, spanned, wash): (&TextRange, &TextRange, Color32),
-    (misspelled, tagged): (&[(usize, usize)], &[(usize, usize, Color32)]),
-    revised: &[(usize, usize, Color32)],
+    (misspelled, tagged): (&[(usize, usize)], &InkedRanges),
+    revised: &InkedRanges,
     font: &FontId,
     (color, faint): (Color32, Color32),
 ) -> TextFormat {

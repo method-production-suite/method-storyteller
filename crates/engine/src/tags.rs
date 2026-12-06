@@ -75,6 +75,14 @@ pub(super) fn tag_commands() -> Vec<Command> {
                     return Err(CommandError::Invalid { name: "name", reason: "an element needs a name".into() });
                 }
                 let category = string(p, "category")?;
+                if storyteller_core::breakdown::is_cast(&category) {
+                    return Err(CommandError::Invalid { name: "category", reason: "the cast comes from the character cues, not from tags".into() });
+                }
+                if let Some(heading) = heading_of_index(s, index)
+                    && s.script.scene_breakdown(heading).len() >= storyteller_core::breakdown::MAX_PER_SCENE
+                {
+                    return Err(CommandError::Invalid { name: "index", reason: "the scene has as many elements as it can send".into() });
+                }
                 s.checkpoint(EditKind::Other);
                 let id = s
                     .script
@@ -149,13 +157,24 @@ pub(super) fn tag_commands() -> Vec<Command> {
                 });
                 let name = opt_string(p, "name")?.map(|n| n.trim().to_string()).unwrap_or(current.name.clone());
                 let category = opt_string(p, "category")?.map(|c| c.trim().to_string()).unwrap_or(current.category.clone());
-                if name.is_empty() || category.is_empty() {
+                let (Some(name), Some(category)) =
+                    (storyteller_core::breakdown::clean_name(&name), storyteller_core::breakdown::clean_name(&category))
+                else {
                     return Err(CommandError::Invalid { name: "name", reason: "an element needs a name and a category".into() });
+                };
+                if storyteller_core::breakdown::is_cast(&category) {
+                    return Err(CommandError::Invalid { name: "category", reason: "the cast comes from the character cues, not from tags".into() });
                 }
                 if s.script.breakdown.find(&category, &name).is_some_and(|other| other.id != id) {
                     return Err(CommandError::Invalid { name: "name", reason: format!("{category} already has {name}") });
                 }
                 let quantity = match opt_index(p, "quantity")? {
+                    Some(q) if q > storyteller_core::breakdown::MAX_QUANTITY as usize => {
+                        return Err(CommandError::Invalid {
+                            name: "quantity",
+                            reason: format!("at most {}", storyteller_core::breakdown::MAX_QUANTITY),
+                        });
+                    }
                     Some(q) => u32::try_from(q).ok().filter(|q| *q > 1),
                     None => current.quantity,
                 };

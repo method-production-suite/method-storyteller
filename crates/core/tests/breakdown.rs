@@ -103,23 +103,23 @@ fn hostile_breakdown_sections_are_bounded() {
     assert_eq!(back.scene_breakdown(0).len(), 1, "the unknown element is passed over");
 }
 
-/// Writes the tagged script for the one-off check against 0.8.0's reader (see the PR).
+/// What Storyteller 0.8.0, which knows nothing of tags, does with a tagged file: the file
+/// `tagged.osf` (this test's script, as written now) was opened and saved by 0.8.0's own reader
+/// and writer, at the tag `v0.8.0`, giving `tagged-saved-by-0.8.0.osf`. To redo it: check out
+/// `v0.8.0`, and in its `crates/core` run `osf::parse` then `osf::write` on `tagged.osf`.
+/// It changed nothing but where a line breaks, and every tag and element reads back.
 #[test]
-#[ignore = "writes a file for a manual compatibility check"]
-fn write_tagged_file_for_the_old_reader() {
-    let path = std::env::var("STORYTELLER_TAGGED_OUT").unwrap();
-    std::fs::write(path, osf::write(&tagged())).unwrap();
-}
-
-/// Reads back what the old reader wrote: every tag and element survived.
-#[test]
-#[ignore = "reads a file from the manual compatibility check"]
-fn read_back_what_the_old_reader_wrote() {
-    let text = std::fs::read_to_string(std::env::var("STORYTELLER_TAGGED_BACK").unwrap()).unwrap();
-    let back = osf::parse(&text).unwrap();
+fn version_0_8_0_keeps_tags_it_cannot_show() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let written = format!("{dir}/tagged.osf");
+    if std::env::var_os("STORYTELLER_WRITE_CHECK_FILES").is_some() {
+        std::fs::write(&written, osf::write(&tagged())).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(&written).unwrap(), osf::write(&tagged()), "tagged.osf is current (and 0.8.0's copy then needs redoing)");
+    let saved = std::fs::read_to_string(format!("{dir}/tagged-saved-by-0.8.0.osf")).unwrap();
+    let back = osf::parse(&saved).unwrap();
     let original = tagged();
-    assert_eq!(back.breakdown, original.breakdown);
+    assert_eq!(back.breakdown, original.breakdown, "the elements survive");
     let tags = |s: &Script| s.elements.iter().map(|e| e.tags.clone()).collect::<Vec<_>>();
-    assert_eq!(tags(&back), tags(&original));
-    println!("0.8.0 kept every tag and element");
+    assert_eq!(tags(&back), tags(&original), "every tag survives, on its words");
 }

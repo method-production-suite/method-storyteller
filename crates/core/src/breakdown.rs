@@ -38,6 +38,26 @@ const DEFAULT_COLOURS: [&str; 18] = [
 
 /// The most elements, and categories, one script keeps.
 pub const MAX_BREAKDOWN: usize = 20_000;
+/// The longest category or element name, in characters (agreed with Method Schedule).
+pub const MAX_NAME: usize = 100;
+/// The largest quantity (agreed with Method Schedule).
+pub const MAX_QUANTITY: u32 = 9999;
+/// The most elements one scene's breakdown sends (agreed with Method Schedule).
+pub const MAX_PER_SCENE: usize = 2000;
+
+/// A category or element name as kept: one line (line breaks and tabs become spaces, runs of
+/// spaces one), trimmed, at most [`MAX_NAME`] characters. `None` when nothing is left.
+pub fn clean_name(name: &str) -> Option<String> {
+    let line = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line: String = line.chars().take(MAX_NAME).collect();
+    let line = line.trim_end().to_string();
+    (!line.is_empty()).then_some(line)
+}
+
+/// Whether a category is the cast's: the cast comes from the character cues, not from tags.
+pub fn is_cast(category: &str) -> bool {
+    category.trim().eq_ignore_ascii_case("cast")
+}
 
 /// A category of elements.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,10 +137,8 @@ impl Breakdown {
     /// none. Returns its id, or `None` when the name or category is blank or the script holds
     /// as many elements as it may.
     pub fn find_or_add(&mut self, category: &str, name: &str) -> Option<String> {
-        let (category, name) = (category.trim(), name.trim());
-        if category.is_empty() || name.is_empty() {
-            return None;
-        }
+        let (category, name) = (clean_name(category)?, clean_name(name)?);
+        let (category, name) = (category.as_str(), name.as_str());
         if let Some(found) = self.find(category, name) {
             return Some(found.id.clone());
         }
@@ -136,10 +154,8 @@ impl Breakdown {
     /// The category's name as the script spells it, adding it after the others when new. The
     /// defaults become the script's own list the first time one is added.
     pub fn ensure_category(&mut self, name: &str) -> Option<String> {
-        let name = name.trim();
-        if name.is_empty() {
-            return None;
-        }
+        let name = clean_name(name)?;
+        let name = name.as_str();
         let mut categories = self.categories();
         if let Some(found) = categories.iter().find(|c| c.name.eq_ignore_ascii_case(name)) {
             return Some(found.name.clone());
@@ -189,7 +205,13 @@ mod tests {
         assert_eq!(breakdown.categories.len(), DEFAULT_CATEGORIES.len() + 1);
         assert_eq!(breakdown.category_rank("drones"), DEFAULT_CATEGORIES.len());
         assert_eq!(breakdown.find_or_add(" ", "x"), None);
+        let long = "y".repeat(150);
+        let id = breakdown.find_or_add("Hand\nprops", &format!("  a\tlong\n {long}")).unwrap();
+        let element = breakdown.element(&id).unwrap();
+        assert_eq!(element.category, "Hand props", "one line");
+        assert!(element.name.starts_with("a long y") && element.name.chars().count() == MAX_NAME);
+        assert!(is_cast(" CAST ") && !is_cast("Cast members"));
         breakdown.elements.retain(|e| e.id != "e3");
-        assert_eq!(breakdown.find_or_add("Animals", "Dog").unwrap(), "e4", "a deleted element's id is never given out again");
+        assert_eq!(breakdown.find_or_add("Animals", "Dog").unwrap(), "e5", "a deleted element's id is never given out again");
     }
 }

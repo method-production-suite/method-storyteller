@@ -99,7 +99,7 @@ fn read_breakdown(raw: &str) -> crate::breakdown::Breakdown {
     use crate::breakdown::{BreakdownElement, Category, MAX_BREAKDOWN};
     let mut breakdown = crate::breakdown::Breakdown::default();
     for (n, (tag, attributes)) in tags(raw).into_iter().enumerate() {
-        let text = |name: &str| get(&attributes, name).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+        let text = |name: &str| get(&attributes, name).and_then(crate::breakdown::clean_name);
         match tag.as_str() {
             _ if n == 0 => breakdown.last_id = get(&attributes, "last_id").and_then(|v| v.parse().ok()).unwrap_or(0),
             "category" if breakdown.categories.len() < MAX_BREAKDOWN => {
@@ -111,7 +111,10 @@ fn read_breakdown(raw: &str) -> crate::breakdown::Breakdown {
                 if let (Some(id), Some(category), Some(name)) = (text("id"), text("category"), text("name"))
                     && breakdown.element(&id).is_none()
                 {
-                    let quantity = get(&attributes, "quantity").and_then(|q| q.parse().ok()).filter(|q| *q > 1);
+                    let quantity = get(&attributes, "quantity")
+                        .and_then(|q| q.parse::<u32>().ok())
+                        .filter(|q| *q > 1)
+                        .map(|q| q.min(crate::breakdown::MAX_QUANTITY));
                     breakdown.elements.push(BreakdownElement { id, category, name, quantity });
                 }
             }

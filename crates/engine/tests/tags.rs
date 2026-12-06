@@ -118,3 +118,22 @@ fn an_element_comes_off_a_whole_scene_in_one_step() {
     assert_eq!(s.script.elements.iter().map(|e| e.tags.len()).sum::<usize>(), 2, "one Undo brings both back");
     assert!(fails(&registry, &mut s, "tag.remove", json!({ "index": 0, "id": "e9", "scene": true })).contains("no tag for e9"));
 }
+
+#[test]
+fn tags_stay_within_the_limits_agreed_with_method_schedule() {
+    let registry = Registry::new();
+    let mut s = Session::new(fountain::parse(SCRIPT).unwrap());
+    assert!(fails(&registry, &mut s, "tag.add", json!({ "index": 0, "category": " cast ", "name": "Mara" })).contains("character cues"));
+    run(&registry, &mut s, "tag.add", json!({ "index": 0, "category": "Hand props", "name": "A\nlamp" }));
+    assert_eq!(s.script.breakdown.elements[0].name, "A lamp");
+    assert!(fails(&registry, &mut s, "breakdown.edit", json!({ "id": "e1", "quantity": 10_000 })).contains("at most 9999"));
+    assert!(fails(&registry, &mut s, "breakdown.edit", json!({ "id": "e1", "category": "Cast" })).contains("character cues"));
+    run(&registry, &mut s, "breakdown.edit", json!({ "id": "e1", "quantity": 9999 }));
+    // A file edited by hand can still hold anything: the export keeps to the limits.
+    s.script.breakdown.elements[0].quantity = Some(50_000);
+    s.script.breakdown.elements[0].name = "x".repeat(300);
+    let file: Value = serde_json::from_str(&scenes_file::write(&mut s, "2026-12-05")).unwrap();
+    let tag = &file["scenes"][0]["tags"][0];
+    assert_eq!(tag["quantity"], 9999);
+    assert_eq!(tag["name"].as_str().unwrap().chars().count(), 100);
+}
