@@ -208,7 +208,8 @@ Pagination honours `page_starts`. Each locked page starts where it started when 
 - Content that no longer fits on its page flows onto **A-pages**: after page 12, `12A`, `12B`.
 - A page whose content has gone stays short, or empty with its number, rather than pulling the
   next page up.
-- Two locked pages whose content now fits on one print as one page numbered `7-8`.
+- Two locked pages whose content now fits on one print as one page numbered `7-8`, unless
+  dual dialogue longer than a page runs across them, or the second ends after one line of a speech.
 - Scene numbers, (MORE) and (CONT'D) work as they do now, inside these rules.
 
 This alone makes imported shooting scripts print with the right numbers, before any authoring

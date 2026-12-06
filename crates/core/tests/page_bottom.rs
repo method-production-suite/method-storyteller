@@ -184,3 +184,52 @@ fn locked_pages_in_a_long_pair_keep_their_numbers_through_edits() {
     }
     assert!(tried > 50, "{tried}");
 }
+
+/// Pages are locked as they print whatever stands before a long pair and wherever its sentences
+/// end: short pages before and inside one stay pages of their own.
+#[test]
+fn short_pages_around_a_long_pair_stay_apart_when_locked() {
+    let layout = Layout::default();
+    let mut seed = 7u64;
+    let mut next = |below: u64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) % below
+    };
+    let mut wrong = Vec::new();
+    for n in 0..300 {
+        let mut elements = vec![Element::new(K::SceneHeading, "INT. HUT - DAY")];
+        for _ in 0..next(3) {
+            elements.push(Element::new(K::Action, numbered("rain", 1 + next(40) as usize, ".")));
+        }
+        for side in 0..2 {
+            let mut cue = Element::new(K::Character, ["MARA", "BEN"][side]);
+            cue.dual = side == 1 && n % 2 != 0;
+            elements.push(cue);
+            for part in 0..1 + next(3) {
+                // Sentences of very different lengths, some longer than a page.
+                let text: Vec<String> = (0..1 + next(4))
+                    .map(|s| {
+                        let words = [3, 20, 120, 260][next(4) as usize] + next(40) as usize;
+                        numbered(&format!("s{side}p{part}n{s}w"), words, "") + "."
+                    })
+                    .collect();
+                elements.push(Element::new(K::Dialogue, text.join(" ")));
+                if next(3) == 0 {
+                    elements.push(Element::new(K::Parenthetical, "(low)"));
+                    elements.push(Element::new(K::Dialogue, "Yes."));
+                }
+            }
+        }
+        elements.push(Element::new(K::Action, "After."));
+        let script = Script { elements, ..Script::default() };
+        let before = printed(&script, &layout);
+        let mut locked = script.clone();
+        lock_pages(&mut locked, &paginate(&script, &layout));
+        let after = printed(&locked, &layout);
+        if before != after {
+            let label = |pages: &[(String, Vec<String>)]| pages.iter().map(|p| format!("{}({})", p.0, p.1.len())).collect::<Vec<_>>().join(" ");
+            wrong.push(format!("script {n}: pages {} are {}", label(&before), label(&after)));
+        }
+    }
+    assert!(wrong.is_empty(), "{} scripts\n{}", wrong.len(), wrong.join("\n"));
+}
