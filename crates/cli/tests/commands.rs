@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-//! `method-storyteller info --json`: one JSON object with the pages, the scenes and the
-//! characters, the same counts the text output prints.
+//! The CLI's commands with their options: `info --json` (one JSON object with the same counts as
+//! the text) and `pdf --watermark`.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -59,4 +59,28 @@ fn info_without_the_flag_is_text() {
     let plain = run_info(&[&fixture()]);
     assert!(serde_json::from_str::<Value>(&plain).is_err());
     assert!(plain.contains(" pages, "));
+}
+
+#[test]
+fn pdf_takes_a_watermark_before_or_after_the_output() {
+    let dir = std::env::temp_dir().join(format!("storyteller-cli-watermark-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fixture = fixture();
+    let plain = dir.join("plain.pdf");
+    let after = dir.join("after.pdf");
+    let before = dir.join("before.pdf");
+    let pdf = |args: &[&str]| {
+        let output = Command::new(BIN).arg("pdf").args(args).output().expect("binary runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    };
+    pdf(&[&fixture, plain.to_str().unwrap()]);
+    pdf(&[&fixture, after.to_str().unwrap(), "--watermark", "READER COPY"]);
+    pdf(&[&fixture, "--watermark", "READER COPY", before.to_str().unwrap()]);
+    let (plain, after, before) = (std::fs::read(plain).unwrap(), std::fs::read(after).unwrap(), std::fs::read(before).unwrap());
+    assert_ne!(plain, after, "the watermark is drawn");
+    assert_eq!(after.len(), before.len(), "the flag's place does not matter");
+    let missing = Command::new(BIN).args(["pdf", &fixture, "--watermark"]).output().unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("--watermark needs"));
+    let _ = std::fs::remove_dir_all(dir);
 }

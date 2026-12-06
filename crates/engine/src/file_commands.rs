@@ -120,6 +120,7 @@ pub(super) fn file_commands() -> Vec<Command> {
                     param("scenes", String, false, "Scenes whose pages to issue, such as 12-15"),
                     param("revised_only", Bool, false, "Only pages with a shown revision"),
                     param("clean", Bool, false, "A clean copy: no marks, no header label, no colours"),
+                    param("watermark", String, false, "Text printed large and light across every page, such as a reader's name"),
                 ]
             },
             enabled: always,
@@ -139,6 +140,7 @@ pub(super) fn file_commands() -> Vec<Command> {
                     coloured_pages: opt_bool(p, "colour")?.unwrap_or(false),
                     selection,
                     clean: opt_bool(p, "clean")?.unwrap_or(false),
+                    watermark: opt_string(p, "watermark")?,
                     ..Default::default()
                 };
                 files::save_pdf(&s.script, &path, &s.layout, &options)?;

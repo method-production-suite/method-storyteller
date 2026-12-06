@@ -24,7 +24,8 @@ Method Storyteller command line
 
 USAGE:
     method-storyteller convert <input> <output>        Convert between .fountain, .fdx and .pdf (by extension)
-    method-storyteller pdf <input> [output.pdf]        Export a PDF (default: next to the input)
+    method-storyteller pdf <input> [output.pdf] [--watermark <text>]
+                                                       Export a PDF (default: next to the input)
     method-storyteller paginate <input> [--text]       Page count and scenes; --text prints the pages
     method-storyteller info <input> [--json]           Scenes, characters and pages; --json as one JSON object
     method-storyteller report <input> <report> [out]   scenes, locations, characters or cast: CSV, or a PDF table to a .pdf (default: CSV to stdout)
@@ -89,9 +90,30 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         "pdf" => {
             let input = arg(args, 1, "input")?;
-            let output = args.get(2).map(PathBuf::from).unwrap_or_else(|| input.with_extension("pdf"));
-            let session = open(&input)?;
-            files::save(&session.script, &output, FileFormat::Pdf, &session.layout).map_err(|e| e.to_string())?;
+            let flag = args.iter().position(|a| a == "--watermark");
+            let watermark = match flag {
+                Some(at) => Some(args.get(at + 1).ok_or_else(|| format!("--watermark needs the text to print\n\n{USAGE}"))?.clone()),
+                None => None,
+            };
+            // The output is the first argument after the input that is not the flag or its text.
+            let output = args
+                .iter()
+                .enumerate()
+                .skip(2)
+                .find(|(i, _)| flag.is_none_or(|at| *i != at && *i != at + 1))
+                .map(|(_, a)| PathBuf::from(a))
+                .unwrap_or_else(|| input.with_extension("pdf"));
+            let mut session = open(&input)?;
+            match watermark {
+                // Through the export command, which takes the watermark.
+                Some(watermark) => {
+                    let mut params = Map::new();
+                    params.insert("path".into(), Value::String(output.display().to_string()));
+                    params.insert("watermark".into(), Value::String(watermark));
+                    Registry::new().run("file.export_pdf", &mut session, &params).map_err(|e| e.to_string())?;
+                }
+                None => files::save(&session.script, &output, FileFormat::Pdf, &session.layout).map_err(|e| e.to_string())?,
+            }
             println!("wrote {}", output.display());
         }
         "paginate" => {

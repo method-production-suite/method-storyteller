@@ -5,6 +5,17 @@ for its own version in Help > What's New, once after an update.
 
 ## Unreleased
 
+### Added
+
+- File > Open imports scripts from RTF and Markdown files. Each paragraph becomes a scene
+  heading, action, character, dialogue or another element by its layout or its shape, and bold,
+  italic and underline are kept. The imported script opens unsaved; Save asks where to keep it.
+  From a word processor, save the script as RTF first.
+- File > Export PDF… can print a watermark: a line of text, such as a reader's name, large and
+  light across every page.
+- The command line: `method-storyteller info --json` prints the pages, scenes and characters as
+  one JSON object, and `method-storyteller pdf --watermark "text"` prints a watermark.
+
 ## 0.8.0
 
 ### Changed
