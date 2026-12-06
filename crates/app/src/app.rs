@@ -22,6 +22,7 @@ use crate::prefs::{APP_ID, Prefs, RECOVERY_DIR};
 use crate::theme;
 
 const AUTOSAVE_EVERY: Duration = Duration::from_secs(60);
+const QUIT_WITHIN: Duration = Duration::from_secs(5);
 /// How long typing pauses before the screen lays the script out again. Until then a key in a
 /// long script does not wait on the whole script's pagination.
 const SETTLE: f64 = 0.5;
@@ -307,7 +308,9 @@ pub struct StorytellerApp {
     screenshot: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<egui::ColorImage>>>>,
     queued: Vec<String>,
     prompt: Option<Pending>,
-    discard_confirmed: bool,
+    /// When the writer last agreed to quit, saved or not. It stands for a moment only
+    /// ([`QUIT_WITHIN`]): if the app is still here after that, the quit did not happen.
+    discard_confirmed: Option<Instant>,
     /// Where recovery copies go (`None` with settings in memory, as in tests, unless set).
     recovery_dir: Option<PathBuf>,
     /// A recovery copy found at launch, waiting for the writer's answer.
@@ -470,7 +473,7 @@ impl StorytellerApp {
             screenshot: std::sync::Arc::default(),
             queued: Vec::new(),
             prompt: None,
-            discard_confirmed: false,
+            discard_confirmed: None,
             recovery_dir: if in_memory { None } else { craft_settings::paths::data_dir(APP_ID).map(|d| d.join(RECOVERY_DIR)) },
             recovered: None,
             recovery_name: String::new(),
@@ -974,6 +977,17 @@ impl StorytellerApp {
         self.editor.pending_focus = Some((self.session.caret.element, self.session.caret.offset));
     }
 
+    fn quit_agreed(&self) -> bool {
+        self.discard_confirmed.is_some_and(|when| when.elapsed() < QUIT_WITHIN)
+    }
+
+    /// The app is ending: work the writer chose not to save is not offered back.
+    fn forget_if_discarded(&self) {
+        if self.quit_agreed() {
+            self.forget_recovery();
+        }
+    }
+
     fn guard_unsaved(&mut self, ctx: &egui::Context, action: Pending) {
         if self.session.dirty {
             self.prompt = Some(action);
@@ -985,7 +999,7 @@ impl StorytellerApp {
     fn perform(&mut self, ctx: &egui::Context, action: Pending) {
         match action {
             Pending::Close => {
-                self.discard_confirmed = true;
+                self.discard_confirmed = Some(Instant::now());
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             Pending::New => {
@@ -1482,7 +1496,7 @@ impl eframe::App for StorytellerApp {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.window_title = title;
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.session.dirty && !self.discard_confirmed {
+        if ctx.input(|i| i.viewport().close_requested()) && self.session.dirty && !self.quit_agreed() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.prompt = Some(Pending::Close);
         }
@@ -1499,6 +1513,7 @@ impl eframe::App for StorytellerApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let _ = self.prefs.flush();
+        self.forget_if_discarded();
     }
 }
 

@@ -9,10 +9,10 @@ impl StorytellerApp {
         params.insert("path".into(), json!(path.display().to_string()));
         if let Err(error) = self.try_run("file.open", params) {
             self.error = Some(crate::messages::open_failed(path, error.file_problem(), &error.to_string()));
-        } else {
-            let shown = path.display().to_string();
-            self.recent.push(&shown);
+            return;
         }
+        let shown = path.display().to_string();
+        self.recent.push(&shown);
         self.after_open();
     }
 
@@ -26,7 +26,10 @@ impl StorytellerApp {
         self.session.tab_opens_extensions = self.prefs.get().general.tab_opens_extensions;
     }
 
+    /// Another script has taken the open one's place, which was saved, or which the writer chose
+    /// not to save: only now does its recovery copy go.
     pub(super) fn after_open(&mut self) {
+        self.forget_recovery();
         self.recovery_name = self.fresh_recovery_name();
         // A writing goal counts from the script now open.
         self.goal_start = None;
@@ -35,7 +38,7 @@ impl StorytellerApp {
         self.session.invalidate_layout();
         self.editor = EditorState::default();
         self.editor.pending_focus = Some((0, 0));
-        self.discard_confirmed = false;
+        self.discard_confirmed = None;
         // That question was about the script before.
         self.replace = None;
         self.sample = false;
@@ -269,7 +272,7 @@ impl StorytellerApp {
     }
 
     /// Writes the recovery copy now, if anything is unsaved.
-    fn keep_recovery_copy(&mut self) {
+    pub(super) fn keep_recovery_copy(&mut self) {
         if !self.session.dirty {
             return;
         }

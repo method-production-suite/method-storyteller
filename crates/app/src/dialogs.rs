@@ -1081,9 +1081,9 @@ impl StorytellerApp {
                 }
             }
             Some("discard") => {
+                // Nothing is thrown away yet: a file window cancelled, a file that won't open or
+                // a quit that doesn't happen leaves the script here, still unsaved.
                 if let Some(action) = self.prompt.take() {
-                    self.forget_recovery();
-                    self.session.dirty = false;
                     self.perform(ctx, action);
                 }
             }

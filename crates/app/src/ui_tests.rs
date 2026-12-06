@@ -1042,6 +1042,85 @@ fn saving_from_the_unsaved_question_waits_for_the_file_window() {
 }
 
 #[test]
+fn dont_save_throws_nothing_away_until_the_script_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("Missing.mstory");
+    let damaged = dir.path().join("Damaged.mstory");
+    std::fs::write(&damaged, "not a script").unwrap();
+    let another = dir.path().join("Another.fountain");
+    std::fs::write(&another, "INT. ANOTHER - DAY\n\nElsewhere.\n").unwrap();
+    let copies = || crate::recovery::waiting(dir.path()).iter().map(|p| crate::recovery::name_of(p)).collect::<Vec<_>>();
+    let line = "INT. NEVER SAVED - DAY";
+    let (mut harness, _file) = harness("INT. A - DAY\n\nOne.\n");
+    {
+        let state = harness.state_mut();
+        state.run("file.new", Default::default());
+        state.recovery_dir = Some(dir.path().to_path_buf());
+        state.recovery_name = state.fresh_recovery_name();
+        state.run("element.set_text", super::params(&[("index", serde_json::json!(0)), ("text", serde_json::json!(line))]));
+        state.keep_recovery_copy();
+    }
+    let dont_save = |harness: &mut Harness<'static, StorytellerApp>| {
+        harness.run_steps(4);
+        harness.get_by_label("Don't Save").click();
+        harness.run_steps(4);
+    };
+    let still_here = |harness: &Harness<'static, StorytellerApp>, what: &str| {
+        let state = harness.state();
+        assert_eq!((state.session.dirty, state.session.script.elements[0].text.as_str()), (true, line), "{what}: the script is here, unsaved");
+        assert_eq!(copies(), ["Untitled"], "{what}: and so is its recovery copy");
+        assert_eq!(state.recovery_name, "Untitled", "{what}: under its own name");
+    };
+
+    // Open, then Cancel; and Open, then a file that won't.
+    for (what, chosen) in [("cancelled", None), ("missing", Some(missing.clone())), ("damaged", Some(damaged.clone()))] {
+        harness.state_mut().queued.push("file.open".into());
+        dont_save(&mut harness);
+        still_here(&harness, "file window up");
+        answer(&mut harness, chosen);
+        still_here(&harness, what);
+    }
+    // Open Recent, or the Finder, with one that won't open.
+    for path in [missing, damaged] {
+        let ctx = harness.ctx.clone();
+        harness.state_mut().guard_unsaved(&ctx, super::Pending::Open(Some(path)));
+        dont_save(&mut harness);
+        still_here(&harness, "open recent");
+    }
+    // Quitting, when the app doesn't end: it asks again.
+    let ctx = harness.ctx.clone();
+    harness.state_mut().guard_unsaved(&ctx, super::Pending::Close);
+    dont_save(&mut harness);
+    still_here(&harness, "quit");
+    assert!(harness.state().quit_agreed());
+    harness.state_mut().discard_confirmed = std::time::Instant::now().checked_sub(super::QUIT_WITHIN);
+    assert!(!harness.state().quit_agreed(), "a quit that did not happen is no longer agreed to");
+    harness.state_mut().forget_if_discarded();
+    still_here(&harness, "quit later");
+
+    // When the script really goes, so does its copy: to another script, a new one, the app.
+    harness.state_mut().queued.push("file.open".into());
+    dont_save(&mut harness);
+    answer(&mut harness, Some(another));
+    assert!(copies().is_empty() && !harness.state().session.dirty && harness.state().error.is_none());
+    for action in [super::Pending::New, super::Pending::Sample, super::Pending::NewTv(Default::default()), super::Pending::Close] {
+        let quits = matches!(action, super::Pending::Close);
+        let state = harness.state_mut();
+        state.session.dirty = true;
+        state.keep_recovery_copy();
+        assert_eq!(copies().len(), 1);
+        let ctx = harness.ctx.clone();
+        harness.state_mut().guard_unsaved(&ctx, action);
+        dont_save(&mut harness);
+        if quits {
+            assert_eq!(copies().len(), 1, "until the app ends");
+            harness.state_mut().forget_if_discarded();
+        }
+        assert!(copies().is_empty());
+    }
+}
+
+#[test]
 fn a_crash_under_a_file_window_leaves_a_recovery_copy() {
     let dir = tempfile::tempdir().unwrap();
     for (n, saved) in [false, true].into_iter().enumerate() {
