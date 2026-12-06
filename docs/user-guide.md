@@ -20,7 +20,7 @@ on. Bold, italic and underline are kept. An imported script opens unsaved, and S
 to keep it.
 
 A Word script comes in as it reads in Word, with tracked changes taken as accepted. Comments,
-footnotes, and running headers and footers become script notes, which never print. Pictures,
+footnotes, hidden text, and running headers and footers become script notes, which never print. Pictures,
 charts and automatic list numbers are left out. Take the password off a protected file first.
 
 ## Write without formatting by hand
