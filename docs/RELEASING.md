@@ -24,6 +24,17 @@ Versions are `MAJOR.MINOR.PATCH`, optionally `-PRERELEASE` (`0.2.0-beta.1`). Bef
 minor bump when a release lets people do something new, a patch bump otherwise. A
 prerelease is drafted as a GitHub prerelease.
 
+## Crate ages and pinned revisions
+
+A release and a rehearsal build only crates at least 14 days old, apart from the security fixes
+and owner's overrides in `scripts/crate-age-exceptions.txt`. The check,
+`scripts/check-crate-ages.py`, is the suite's shared one: change it in method-libs, never here.
+
+craft-libs and method-libs come from git at one pinned commit each. Moving a `rev` in
+`Cargo.toml` means changing the same commit in `scripts/crate-age-git-allow.txt`, or the check
+refuses it. A release re-run by hand uses its tag's own script and lists; tags up to v0.8.0
+are refused, since their script takes no list.
+
 ## Release notes
 
 Every version has `docs/releases/<version>.md`, written for people who write scripts: the
@@ -187,7 +198,9 @@ updater files and installed apps do not see it.
 After the signing tools change (the `minisign` crate, the key format), and before the next tag,
 run Actions > updater-key-check > Run workflow on `main`. It signs a throwaway bundle with the
 real key and checks the signature against the app's `PUBKEY`, as a release does, without the key
-leaving GitHub. A red run means the next release's update would be refused: fix it first.
+leaving GitHub. It first runs the release's crate-age check, so it stops there while a crate is
+still ageing out. Red at the signing or checking step means the next release's update would be
+refused: fix it first.
 
 ## The release workflow
 

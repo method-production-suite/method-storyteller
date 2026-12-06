@@ -1,0 +1,6 @@
+# Git commits whose packages may come from git rather than crates.io, read by
+# scripts/check-crate-ages.py, one "URL COMMIT  # reason" per line. A package passes only when
+# Cargo.toml pins it with rev = that full 40-character commit (and Cargo.lock agrees). Add a
+# commit only after reviewing it; moving a rev in Cargo.toml means moving its line here.
+https://github.com/method-production-suite/method-libs fa7d430e17b56f0776b9bb64396cdc90e251230f   # method-update, the suite's updater
+https://github.com/storytold/craft-libs 531f12d23506401fa773b6e31a12e70d646636eb   # the suite's craft-libs revision, SUITE-STANDARDS.md section 9
