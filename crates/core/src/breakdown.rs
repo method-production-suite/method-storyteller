@@ -54,6 +54,11 @@ pub fn clean_name(name: &str) -> Option<String> {
     (!line.is_empty()).then_some(line)
 }
 
+/// Whether an element id is one Method Schedule takes: 1 to 64 of `A-Z a-z 0-9 - _`.
+pub fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// Whether a category is the cast's: the cast comes from the character cues, not from tags.
 pub fn is_cast(category: &str) -> bool {
     category.trim().eq_ignore_ascii_case("cast")
@@ -174,6 +179,21 @@ impl Breakdown {
         let highest = self.elements.iter().filter_map(|e| e.id.strip_prefix('e').and_then(|n| n.parse::<u64>().ok())).max().unwrap_or(0);
         self.last_id = self.last_id.max(highest).saturating_add(1);
         format!("e{}", self.last_id)
+    }
+
+    /// Gives every element whose id is not [`valid_id`] (a file edited by hand) a fresh one, and
+    /// returns the changes, old id to new, for the tags that name them.
+    pub fn renew_invalid_ids(&mut self) -> Vec<(String, String)> {
+        let bad: Vec<String> = self.elements.iter().filter(|e| !valid_id(&e.id)).map(|e| e.id.clone()).collect();
+        let mut changes = Vec::new();
+        for old in bad {
+            let new = self.take_id();
+            if let Some(element) = self.elements.iter_mut().find(|e| e.id == old) {
+                element.id = new.clone();
+            }
+            changes.push((old, new));
+        }
+        changes
     }
 
     /// Where a category sits in the order, for sorting; unknown ones go last.
