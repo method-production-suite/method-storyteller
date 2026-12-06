@@ -1,4 +1,5 @@
-//! scripts/check-crate-ages.py's exceptions, run (SUITE-STANDARDS.md §6): `--release` honours
+//! scripts/check-crate-ages.py's exceptions, run (SUITE-STANDARDS.md §6; the script is the
+//! suite's shared one, from method-libs, which CI compares it with): `--release` honours
 //! the security lines, and an owner-approved override only for the release its line names,
 //! given as `--tag`. `--print-exceptions` answers without the network, so this runs the script
 //! itself against scratch exception files. Skipped, saying so, where no Python 3.11 or later is
@@ -20,7 +21,8 @@ fn repo() -> PathBuf {
 
 fn run(py: &str, exceptions: &Path, release: bool, tag: Option<&str>) -> Output {
     let mut c = Command::new(py);
-    c.arg(repo().join("scripts/check-crate-ages.py")).arg("--exceptions").arg(exceptions).arg("--print-exceptions");
+    // Isolated, as the workflows run it; -B: no __pycache__ in the repository.
+    c.args(["-I", "-B"]).arg(repo().join("scripts/check-crate-ages.py")).arg("--exceptions").arg(exceptions).arg("--print-exceptions");
     if release {
         c.arg("--release");
     }
@@ -31,7 +33,7 @@ fn run(py: &str, exceptions: &Path, release: bool, tag: Option<&str>) -> Output 
 }
 
 fn honoured(out: &Output) -> Vec<String> {
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
     String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
 }
 
@@ -43,7 +45,7 @@ fn scratch(name: &str, text: &str) -> PathBuf {
     path
 }
 
-const LINES: &str = "# header\nrustls 0.23.46   # security fix RUSTSEC-2026-0346\nparley 0.7.0   # age-out, 14 days old on 2026-10-23\nfoo 1.2.3   # owner-approved override, the owner, 2026-10-27, release v0.6.0 (\"Yes\")\n";
+const LINES: &str = "# header\nrustls 0.23.46   # RUSTSEC-2026-0346 for rustls\nparley 0.7.0   # ages-out 2026-10-23\nfoo 1.2.3   # owner-approved override, the owner, 2026-10-27, release v0.6.0 (\"Yes\")\n";
 
 #[test]
 fn an_owner_approved_override_holds_for_its_named_release_only() {
@@ -86,7 +88,7 @@ fn an_override_that_names_no_release_is_refused() {
     for (release, tag) in [(false, None), (true, None), (true, Some("v0.6.0"))] {
         let out = run(py, &f, release, tag);
         assert!(!out.status.success(), "{release} {tag:?} passed");
-        assert!(String::from_utf8_lossy(&out.stderr).contains("names no \"release vX.Y.Z\""));
+        assert!(String::from_utf8_lossy(&out.stdout).contains("names no \"release vX.Y.Z\""));
     }
 }
 
@@ -106,7 +108,31 @@ fn the_release_workflow_names_its_tag_to_the_crate_age_check() {
     let workflow = std::fs::read_to_string(repo().join(".github/workflows/release.yml")).expect("release.yml");
     assert!(workflow.contains("VERSION: ${{ steps.tag.outputs.version }}"), "the check is given the version the tag step settled");
     assert!(
-        workflow.contains("check-crate-ages.py --release --tag \"v$VERSION\""),
+        workflow.contains("run: python3 -I scripts/check-crate-ages.py --release --tag \"v$VERSION\""),
         "release.yml's --release run must pass the tag, or no override can hold"
     );
+}
+
+#[test]
+fn the_key_check_runs_the_strict_check_before_it_builds_or_signs() {
+    let workflow = std::fs::read_to_string(repo().join(".github/workflows/updater-key-check.yml")).expect("updater-key-check.yml");
+    let ages = workflow.find("run: python3 -I scripts/check-crate-ages.py --release\n").expect("the strict check");
+    assert!(ages < workflow.find("run: cargo").expect("the build"));
+    assert!(ages < workflow.find("secrets.").expect("the key"));
+}
+
+#[test]
+fn the_git_allowlist_is_the_commits_the_lock_pins() {
+    let read = |f: &str| std::fs::read_to_string(repo().join(f)).expect(f);
+    let mut listed: Vec<String> = read("scripts/crate-age-git-allow.txt")
+        .lines()
+        .filter_map(|l| l.split('#').next().and_then(|l| l.trim().split_once(' ')))
+        .map(|(url, commit)| format!("source = \"git+{url}?rev={commit}#{commit}\""))
+        .collect();
+    let lock = read("Cargo.lock");
+    let mut locked: Vec<String> = lock.lines().filter(|l| l.starts_with("source = \"git+")).map(str::to_string).collect();
+    listed.sort();
+    locked.sort();
+    locked.dedup();
+    assert_eq!(listed, locked);
 }
