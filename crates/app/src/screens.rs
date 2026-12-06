@@ -121,7 +121,7 @@ fn gallery() {
     let script = root.join("examples/field-station.fountain");
     // One shot by name, when only that one is wanted.
     let only = std::env::var("STORYTELLER_GALLERY_ONLY").ok();
-    let states: [(&str, &[&str]); 36] = [
+    let states: [(&str, &[&str]); 37] = [
         ("autocomplete-lists", &["app.lists"]),
         ("go-to-act", &["app.go_to"]),
         ("go-to-bookmark", &["app.go_to"]),
@@ -137,6 +137,7 @@ fn gallery() {
         ("page-break", &[]),
         ("draft-break", &[]),
         ("focus", &["view.focus"]),
+        ("writing-goal", &["app.writing_goal"]),
         ("multi-cam-page", &[]),
         ("open-recent", &[]),
         ("spelling", &["app.spelling"]),
@@ -283,6 +284,10 @@ fn gallery() {
                     harness.get_by_label("File").click();
                     harness.run_steps(3);
                     harness.get_by_label_contains("Open Recent").hover();
+                }
+                "writing-goal" => {
+                    let goal = crate::prefs::WritingGoal { amount: 1000, unit: crate::prefs::GoalUnit::Words };
+                    harness.state_mut().prefs.update(|p| p.general.writing_goal = goal);
                 }
                 "spelling" => {
                     harness.state_mut().prefs.update(|p| p.view.check_spelling = true);
