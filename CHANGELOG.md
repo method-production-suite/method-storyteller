@@ -24,6 +24,10 @@ for its own version in Help > What's New, once after an update.
 - The command line: `method-storyteller info --json` prints the pages, scenes and characters as
   one JSON object, and `method-storyteller pdf --watermark "text"` prints a watermark.
 
+### Fixed
+
+- While the app runs, its icon is Method Storyteller's own, in the Dock and on the window.
+
 ## 0.8.0
 
 ### Changed

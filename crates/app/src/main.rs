@@ -51,6 +51,7 @@ fn main() -> eframe::Result {
 
     let viewport = egui::ViewportBuilder::default()
         .with_title(storyteller_engine::APP_NAME)
+        .with_icon(window_icon(cfg!(target_os = "macos")))
         .with_inner_size([1180.0, 900.0])
         .with_min_inner_size([640.0, 480.0]);
     // macOS: one unified bar. The window's content runs under a transparent title bar, and the
@@ -65,4 +66,27 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| Ok(Box::new(app::StorytellerApp::new(cc, file, control_port, flags)))),
     )
+}
+
+/// The icon eframe gives the app at launch. With none set, eframe puts its own over ours. On
+/// macOS an empty one makes it leave the Dock icon alone, so the bundle's `AppIcon.icns` shows;
+/// elsewhere the window gets the app's icon.
+fn window_icon(macos: bool) -> egui::IconData {
+    if macos {
+        return egui::IconData::default();
+    }
+    eframe::icon_data::from_png_bytes(include_bytes!("../../../packaging/icons/icon-256.png")).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_icon;
+
+    #[test]
+    fn the_icon_is_the_bundles_on_macos_and_ours_elsewhere() {
+        assert_eq!(window_icon(true), egui::IconData::default(), "eframe leaves the Dock icon alone only for an empty one");
+        let icon = window_icon(false);
+        assert_eq!((icon.width, icon.height), (256, 256));
+        assert!(icon.rgba.iter().any(|&b| b != 0));
+    }
 }
