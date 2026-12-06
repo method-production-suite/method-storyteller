@@ -206,7 +206,7 @@ refused: fix it first.
 
 | Job | Permissions | What it does |
 |---|---|---|
-| `check` | contents: read | `cargo xtask release-check` (xtask/src/release.rs): the tag is `v` plus the version in `Cargo.toml`, points at a commit on `main`, and `docs/releases/<version>.md` is written; with no tag, on `main`, a rehearsal of main's latest commit |
+| `check` | contents: read | `cargo xtask release-check` (xtask/src/release.rs): the tag is `v` plus the version in `Cargo.toml`, points at a commit on `main`, and `docs/releases/<version>.md` is written; with no tag, on `main`, a rehearsal of main's latest commit. Every other job checks out that commit, by its hash |
 | `build` (macOS universal, Windows x64, Linux x64) | contents: read | compiles everything first, before any secret reaches the runner (on macOS both slices, joined with `lipo`); then packages each platform with `--no-build`; on macOS signs, notarizes, staples and verifies (every executable must be exactly `x86_64 arm64`), each only when its secrets are there; then, with the update key, packs and signs the updater archive; on Windows signs the app and the installer only with a certificate |
 | `assemble` | contents: read | `cargo xtask release-files` (xtask/src/release.rs): checks all four installers are there, writes `latest.json` after checking the archive's signature against the app's public key (one universal archive under `darwin-aarch64` and `darwin-x86_64`), writes and checks `SHA256SUMS` (one line per file of the release); runs in a rehearsal too |
 | `sign` | contents: read | builds the release tool, then signs `SHA256SUMS` with the update key as `SHA256SUMS.minisig`; fails without the key; runs in a rehearsal too |
