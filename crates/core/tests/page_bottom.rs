@@ -4,11 +4,18 @@
 //! long the paragraph, the name or the speech it is in.
 
 use storyteller_core::layout::Layout;
-use storyteller_core::paginate::{LineRole, paginate};
+use storyteller_core::paginate::{LineRole, lock_pages, paginate};
 use storyteller_core::{Element, ElementKind as K, Script};
 
 fn numbered(word: &str, count: usize, end: &str) -> String {
     (0..count).map(|n| format!("{word}{n}{end}")).collect::<Vec<_>>().join(" ")
+}
+
+/// The pages as they print: each one's number, and its lines.
+fn printed(script: &Script, layout: &Layout) -> Vec<(String, Vec<String>)> {
+    let line =
+        |l: &storyteller_core::paginate::PageLine| format!("{} {} {}", l.row, l.col, l.runs.iter().map(|r| r.text.as_str()).collect::<String>());
+    paginate(script, layout).pages.iter().map(|p| (p.label(), p.lines.iter().map(line).collect())).collect()
 }
 
 /// What is wrong with how `script` prints: words on no page, and lines outside the body.
@@ -18,7 +25,15 @@ fn problems(script: &Script, layout: &Layout) -> Vec<String> {
     let mut out = Vec::new();
     let mut printed = std::collections::HashSet::new();
     for page in &pages.pages {
+        // Where the last line on each row ended: no other starts before that, or past the page.
+        let mut ended: std::collections::HashMap<u16, u16> = Default::default();
         for line in &page.lines {
+            let length: usize = line.runs.iter().map(|r| r.text.trim_end().chars().count()).sum();
+            let end = line.col + length as u16;
+            if length > 0 && (ended.get(&line.row).is_some_and(|last| *last > line.col) || end > 80) {
+                out.push(format!("page {} row {}: text over text, or off the page", page.number, line.row));
+            }
+            ended.insert(line.row, end);
             let text: String = line.runs.iter().map(|r| r.text.as_str()).collect();
             // `(MORE)` may hang one row into the bottom margin.
             if line.row >= bottom + u16::from(line.role == LineRole::More) {
@@ -69,6 +84,27 @@ fn scripts() -> Vec<(String, Script)> {
             ));
         }
     }
+    // Pairs that run over several pages: one side longer, then the other, in lines, sentences and
+    // several paragraphs, with names that leave no room to say they are continued.
+    for (left, right) in [(300, 80), (80, 300), (300, 300), (40, 300), (250, 249)] {
+        for (names, (one, two)) in [("short", ("MARA", "BEN")), ("long", ("THE STATIONMASTER'S ASSISTANT", "THE OTHER STATION MASTER (V.O.)"))] {
+            for (how, end) in [("lines", ".\n"), ("sentences", "."), ("no sentences", "")] {
+                let mut cue = Element::new(K::Character, two);
+                cue.dual = true;
+                let said = |word: &str, count: usize| {
+                    [
+                        Element::new(K::Dialogue, numbered(word, count, end)),
+                        Element::new(K::Parenthetical, "(low)"),
+                        Element::new(K::Dialogue, numbered(&format!("more{word}"), count / 3, end)),
+                    ]
+                };
+                let pair = [Element::new(K::Character, one)].into_iter().chain(said("left", left)).chain([cue]).chain(said("right", right));
+                out.push((format!("a pair of {left} and {right} in {how}, {names} names"), pair.collect()));
+            }
+        }
+    }
+    let name = "THE STATIONMASTER'S ELDEST ASSISTANT AND KEEPER OF THE LAMP";
+    out.push(("a long name continued".into(), vec![Element::new(K::Character, name), Element::new(K::Dialogue, numbered("said", 900, ".\n"))]));
     for name in ["THE STATIONMASTER'S ELDEST ASSISTANT AND KEEPER (V.O.)", "STATION MASTER (V.O.)"] {
         out.push((format!("{name} speaking"), vec![Element::new(K::Character, name), Element::new(K::Dialogue, "Yes.")]));
         let mut pair = dual(K::Dialogue, "Yes.");
@@ -104,11 +140,47 @@ fn everything_prints_on_a_page() {
             style.spacing = spacing;
         }
         for (name, script) in scripts() {
-            let problems = problems(&script, &layout);
+            let mut problems = problems(&script, &layout);
+            // Locked as they print, the pages stay as they are.
+            let before = printed(&script, &layout);
+            let mut locked = script.clone();
+            lock_pages(&mut locked, &paginate(&script, &layout));
+            let after = printed(&locked, &layout);
+            if before != after {
+                let label = |pages: &[(String, Vec<String>)]| pages.iter().map(|p| p.0.clone()).collect::<Vec<_>>().join(" ");
+                let page = before.iter().zip(&after).position(|(a, b)| a != b);
+                let line = page.and_then(|p| before[p].1.iter().zip(&after[p].1).find(|(a, b)| a != b));
+                problems.push(format!("locked, pages {} are {}; page {page:?} {line:?}", label(&before), label(&after)));
+            }
             if !problems.is_empty() {
                 wrong.push(format!("{name}, spacing {spacing}: {} problems, such as {}", problems.len(), problems.last().unwrap()));
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn locked_pages_in_a_long_pair_keep_their_numbers_through_edits() {
+    let layout = Layout::default();
+    let mut tried = 0;
+    for (name, script) in scripts().into_iter().filter(|(name, _)| name.starts_with("a pair")) {
+        let mut locked = script.clone();
+        lock_pages(&mut locked, &paginate(&script, &layout));
+        let labels: Vec<String> = printed(&locked, &layout).into_iter().map(|p| p.0).collect();
+        let speeches: Vec<usize> = (0..script.elements.len()).filter(|&i| script.elements[i].kind == K::Dialogue).collect();
+        for &at in &speeches {
+            // A few words added at the start of each speech in turn, pushing what follows along.
+            let mut edited = locked.clone();
+            let text = edited.elements[at].text.clone();
+            edited.elements[at].set_text(format!("New words here. Newer ones too. {text}"));
+            assert_eq!(problems(&edited, &layout), Vec::<String>::new(), "{name}, speech {at} edited");
+            let after: Vec<String> = printed(&edited, &layout).into_iter().map(|p| p.0).collect();
+            // Every locked number is still there, in order; pages may be added after them.
+            let kept: Vec<String> = after.iter().filter(|l| labels.contains(l)).cloned().collect();
+            assert_eq!(kept, labels, "{name}, speech {at} edited: {after:?}");
+            tried += 1;
+        }
+    }
+    assert!(tried > 50, "{tried}");
 }

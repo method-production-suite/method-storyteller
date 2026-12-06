@@ -216,7 +216,8 @@ tool exists. It is measured against the corpus files with locked pages (5 files,
 
 Built (M6 item 7): `paginate` cuts the script where each locked page starts. That can be
 between paragraphs, inside one, or inside a speech, which then ends its page with (MORE) and
-goes on with (CONT'D). Each locked page then fills from its start:
+goes on with (CONT'D). Dual dialogue longer than a page is cut on both sides: the lock says where
+in one, and the other breaks where it would unlocked. Each locked page then fills from its start:
 - What no longer fits goes onto `12A`, `12B`.
 - A page whose text has gone stays short.
 - A page whose text all fits on the page before, with no page break between them, prints with
