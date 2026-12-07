@@ -302,6 +302,8 @@ pub enum EditAction {
         end: usize,
         text: String,
     },
+    /// What comes next is an Undo step of its own, not more typing.
+    UndoStep,
     /// The selection across paragraphs on the clipboard.
     CopyRange {
         from: Caret,

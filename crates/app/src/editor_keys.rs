@@ -252,6 +252,7 @@ pub(super) fn field_keys(
     let laid = editor.fields.iter().find(|f| f.index == index).map(|f| f.laid.clone());
     let mut cursor = editor.cursor.filter(|c| c.index == index).unwrap_or(Cursor::at(index, text.len()));
     let mut changed = false;
+    let mut own_step = false;
     let mut moved = false;
     let mut column = editor.column;
     let events = ui.input_mut(|i| std::mem::take(&mut i.events));
@@ -268,6 +269,8 @@ pub(super) fn field_keys(
             *cursor = Cursor::at(index, edit.caret);
             changed = true;
         };
+        // Typing is one Undo step until something else happens; Cut and Paste are each one.
+        own_step |= matches!(&event, egui::Event::Cut | egui::Event::Paste(_));
         match event {
             egui::Event::Text(typed) | egui::Event::Paste(typed) if !typed.is_empty() => edit(lo, hi, &typed, text, &mut cursor),
             egui::Event::Ime(egui::ImeEvent::Commit(typed)) => {
@@ -378,7 +381,10 @@ pub(super) fn field_keys(
     if changed {
         editor.composing = None;
         column = None;
+        let step = || own_step.then_some(EditAction::UndoStep);
+        actions.extend(step());
         actions.push(EditAction::SetText { index, text: text.clone(), caret: cursor.head });
+        actions.extend(step());
     }
     if changed || moved {
         editor.cursor = Some(cursor);

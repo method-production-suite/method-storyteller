@@ -178,7 +178,11 @@ pub(super) fn element_commands() -> Vec<Command> {
             run: |s, p| {
                 let (from, to) = text_range(s, p)?;
                 let elements = range_elements(s, from, to);
-                let text = storyteller_core::fountain::write(&Script { elements: elements.clone(), ..Script::default() });
+                // Within one paragraph, the words alone: no line ending, and no Fountain marks.
+                let text = match elements.as_slice() {
+                    [one] if one.kind != ElementKind::PageBreak => one.text.clone(),
+                    _ => storyteller_core::fountain::write(&Script { elements: elements.clone(), ..Script::default() }),
+                };
                 s.remember_copied(text.clone(), elements);
                 Ok(Outcome::value(json!({ "text": text })))
             },

@@ -1084,6 +1084,7 @@ impl StorytellerApp {
                     }
                     self.refocus();
                 }
+                EditAction::UndoStep => self.session.break_typing(),
                 EditAction::CopyRange { from, to } => match self.registry.run("edit.copy_range", &mut self.session, &range_params(from, to)) {
                     Ok(outcome) => {
                         if let Some(text) = outcome.value.get("text").and_then(Value::as_str) {

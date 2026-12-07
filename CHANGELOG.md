@@ -11,6 +11,10 @@ for its own version in Help > What's New, once after an update.
   off the printed page or the PDF: the ends of long character names, dual dialogue longer than a page, and double-spaced
   text where a page broke inside it. Your script itself is safe. If it has any of these, print or
   export it again.
+- Copy, Cut and Paste work with other apps again. In 0.8.0 they worked only inside Method
+  Storyteller.
+- Words copied from one paragraph paste inside another without starting a new line, and Undo takes
+  back a cut and a paste one at a time.
 - Locked pages keep their numbers in more cases when dialogue runs across pages.
 - On a Mac, an Open or Save window could make the app quit unexpectedly. It no longer does.
 - On a Mac, Undo, Cut, Copy, Paste and Select All work in the name box of a Save window.
