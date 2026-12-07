@@ -495,6 +495,50 @@ fn shift_arrows_cross_paragraphs_and_copy_keeps_element_types() {
 }
 
 #[test]
+fn words_cut_and_pasted_inside_a_paragraph_stay_in_it() {
+    let (mut harness, _file) = harness(RANGE_SCRIPT);
+    let text = |harness: &Harness<'static, StorytellerApp>| harness.state().session.script.elements[1].text.clone();
+    harness.state_mut().editor.pending_focus = Some((1, 0));
+    harness.run_steps(3);
+    harness.input_mut().events.push(egui::Event::Text("Then ".into()));
+    harness.run_steps(3);
+    harness.state_mut().editor.pending_focus = Some((1, 0));
+    harness.run_steps(3);
+    for _ in 0.."Then ".len() {
+        press(&mut harness, egui::Key::ArrowRight, egui::Modifiers::SHIFT);
+    }
+    harness.input_mut().events.push(egui::Event::Cut);
+    harness.step();
+    let commands = harness.output().platform_output.commands.clone();
+    let cut = commands.into_iter().find_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t) } else { None });
+    assert_eq!(cut.as_deref(), Some("Then "));
+    harness.run_steps(3);
+    assert_eq!(text(&harness), "She waits.");
+    harness.state_mut().editor.pending_focus = Some((1, "She ".len()));
+    harness.run_steps(3);
+    harness.input_mut().events.push(egui::Event::Paste("Then ".into()));
+    harness.run_steps(3);
+    assert_eq!(text(&harness), "She Then waits.");
+    harness.input_mut().events.push(egui::Event::Text("x".into()));
+    harness.run_steps(3);
+    // The typing, the paste, the cut and the first typing each undo alone.
+    for left in ["She Then waits.", "She waits.", "Then She waits.", "She waits."] {
+        harness.state_mut().queued.push("edit.undo".into());
+        harness.run_steps(3);
+        assert_eq!(text(&harness), left);
+    }
+}
+
+/// Without this feature egui keeps a clipboard of its own, and nothing is copied to or pasted from
+/// any other app.
+#[test]
+fn the_build_has_the_system_clipboard() {
+    let manifest = include_str!("../../../Cargo.toml");
+    let eframe = manifest.lines().find(|line| line.starts_with("eframe = ")).expect("eframe");
+    assert!(eframe.contains("\"clipboard\""), "{eframe}");
+}
+
+#[test]
 fn back_inside_one_paragraph_the_field_has_the_selection() {
     let (mut harness, _file) = harness(RANGE_SCRIPT);
     harness.state_mut().editor.pending_focus = Some((1, "She waits.".len()));

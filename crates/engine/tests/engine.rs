@@ -671,6 +671,13 @@ fn a_range_copies_its_elements_with_their_types() {
     run(&registry, &mut s, "element.insert", json!({ "index": 3, "kind": "action" }));
     run(&registry, &mut s, "edit.paste_screenplay", json!({ "index": 4, "start": 0, "end": 0, "text": text }));
     assert_eq!(kinds(&s)[4..], [K::Dialogue, K::Character]);
+    // Words inside one paragraph are only the words, as they are read.
+    let mut s = Session::new(storyteller_core::fountain::parse(RANGE_SCRIPT).unwrap());
+    for (index, from, to, words) in [(0, 5, 8, "HUT"), (1, 0, 3, "She"), (1, 0, 10, "She waits."), (2, 0, 4, "NORA"), (3, 0, 2, "It")] {
+        let copied = run(&registry, &mut s, "edit.copy_range", range((index, from), (index, to)));
+        assert_eq!(copied["value"]["text"], words);
+        assert!(!s.pastes_as_elements(words));
+    }
     // A nothing at the range's end is left out.
     let mut s = Session::new(storyteller_core::fountain::parse(RANGE_SCRIPT).unwrap());
     let copied = run(&registry, &mut s, "edit.copy_range", range((1, 0), (2, 0)));
