@@ -2,13 +2,15 @@
 //!
 //! Other systems keep the menu bar drawn inside the window. Cut, Copy, Paste and Select All have
 //! no accelerators on purpose: with them, the menu would take ⌘C, ⌘V and the rest before the
-//! editor's text fields see them. The keys go to the text fields; the items do the same.
+//! editor's text fields see them. The keys go to the text fields; the items do the same. The
+//! system's own text fields, in a file window, get these keys only from the menu bar, so while
+//! one is up the Edit menu has the system's items instead (`set_file_window`).
 
 use std::cell::RefCell;
 use std::sync::mpsc::{Receiver, channel};
 
 use muda::accelerator::{Accelerator, Code, Modifiers};
-use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use muda::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 
 /// One menu entry: command id, label, shortcut text (`Cmd+Shift+S`) and whether it is a toggle.
 pub struct Entry {
@@ -34,6 +36,10 @@ pub struct NativeMenu {
     events: Receiver<String>,
     /// File > Open Recent, rebuilt when the list changes, and the items it shows.
     recent: Option<(Submenu, Vec<(String, String)>)>,
+    edit: Option<Submenu>,
+    /// While a file window is up: the system's items in the Edit menu, each with the command
+    /// whose item it stands in for.
+    system_edit: Vec<(&'static str, PredefinedMenuItem)>,
 }
 
 /// The id of the entry that stands for the Open Recent submenu.
@@ -101,6 +107,18 @@ pub fn accelerator(text: &str) -> Option<Accelerator> {
     Some(Accelerator::new(modifiers, code?))
 }
 
+/// The system's Edit items, each with the command whose item it stands in for.
+fn system_edit_items() -> [(&'static str, PredefinedMenuItem); 6] {
+    [
+        ("edit.undo", PredefinedMenuItem::undo(None)),
+        ("edit.redo", PredefinedMenuItem::redo(None)),
+        ("app.cut", PredefinedMenuItem::cut(None)),
+        ("app.copy", PredefinedMenuItem::copy(None)),
+        ("app.paste", PredefinedMenuItem::paste(None)),
+        ("app.select_all", PredefinedMenuItem::select_all(None)),
+    ]
+}
+
 impl NativeMenu {
     /// Builds the app menu, then one menu per `(title, entries)` with Window before Help, and
     /// installs it. Quit goes through craft-quit so unsaved changes are asked about first.
@@ -125,6 +143,7 @@ impl NativeMenu {
         let mut items = Vec::new();
         let mut help = None;
         let mut recent = None;
+        let mut edit = None;
         for (title, entries) in menus {
             let submenu = Submenu::new(*title, true);
             for entry in entries {
@@ -156,6 +175,9 @@ impl NativeMenu {
                 help = Some(submenu);
             } else {
                 bar.append(&submenu)?;
+                if *title == "Edit" {
+                    edit = Some(submenu);
+                }
             }
         }
 
@@ -180,7 +202,7 @@ impl NativeMenu {
             }
         }));
         MENU.set(Some(bar));
-        let mut menu = NativeMenu { items, events, recent };
+        let mut menu = NativeMenu { items, events, recent, edit, system_edit: Vec::new() };
         // Filled by the first `set_recent`, so it is never left empty-looking by mistake.
         if let Some((_, shown)) = menu.recent.as_mut() {
             shown.push((String::new(), String::new()));
@@ -205,6 +227,31 @@ impl NativeMenu {
         let _ = submenu.append(&MenuItem::with_id("app.clear_recent", "Clear Menu", !items.is_empty(), None));
         submenu.set_enabled(!items.is_empty());
         *shown = items.to_vec();
+    }
+
+    /// Whether a file window is up. Its text fields take Undo, Cut, Copy, Paste and Select All
+    /// from the system's own menu items, which act on whatever has the keyboard.
+    pub fn set_file_window(&mut self, up: bool) {
+        let Some(edit) = self.edit.as_ref().filter(|_| up == self.system_edit.is_empty()) else { return };
+        let swap = |out: &MenuId, put: &dyn IsMenuItem| {
+            let at = edit.items().iter().position(|item| item.id() == out);
+            at.is_some_and(|at| edit.insert(put, at).is_ok() && edit.remove_at(at + 1).is_some())
+        };
+        if up {
+            for (id, item) in system_edit_items() {
+                if swap(&MenuId::new(id), &item) {
+                    self.system_edit.push((id, item));
+                }
+            }
+        } else {
+            for (id, system) in std::mem::take(&mut self.system_edit) {
+                match self.items.iter().find(|(own, ..)| own == id) {
+                    Some((_, Item::Normal(own), ..)) => swap(system.id(), own),
+                    Some((_, Item::Check(own), ..)) => swap(system.id(), own),
+                    None => false,
+                };
+            }
+        }
     }
 
     /// Command ids chosen since the last call.

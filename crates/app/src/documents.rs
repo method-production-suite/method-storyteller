@@ -91,6 +91,8 @@ impl StorytellerApp {
         self.keep_recovery_copy();
         let (sender, answer) = std::sync::mpsc::channel();
         self.file_window = Some(FileWindow { answer, after });
+        // The menu bar changes with it, in the next frame.
+        self.ctx.request_repaint();
         #[cfg(not(test))]
         crate::file_window::show(ask, sender, self.ctx.clone());
         #[cfg(test)]
