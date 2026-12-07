@@ -398,6 +398,19 @@ and OSF stay ours. In order:
    one about a recovered copy.
 3. **Imported parentheticals** [missing] S. A line in brackets inside a speech is a parenthetical
    however far it is indented.
+4. **Two running copies and recovery** [missing] S (MReview, 2026-12-06). Two copies of the app can
+   delete each other's recovery copy. Forget only one this run wrote or opened.
+5. **Copying for other apps** [missing] M (MOrg, 2026-12-07). A copy across paragraphs goes out as
+   Fountain, so an email gets `#1#` after a heading, and `.XT. RIDGE ROAD` for a heading copied from
+   its second letter. Put plain text on the clipboard; pasted back here, it keeps its types, since
+   the app remembers the elements it copied. A pasted heading should not repeat a scene number the
+   script already has.
+6. **Dragging from the left of a heading** [missing] S (MOrg, 2026-12-07). Started a few points left
+   of the text, a drag selects only that heading. It should run on into the paragraphs below.
+7. **The first double-click after launch** [check] S (MOrg, 2026-12-07). Once, it selected nothing
+   to copy. It may have been the test; see whether it happens again.
+8. **A dot in a name on Linux** [missing] S. Saving as "Draft 2.1" takes `.1` for the file's ending
+   and writes Fountain. Add the chosen format's ending.
 
 ### Smaller items
 - **Breakdown tagging** [have] M (decision 31). Tag words or a scene as elements by category;
