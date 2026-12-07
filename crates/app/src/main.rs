@@ -6,6 +6,7 @@
 mod app;
 mod automation;
 mod editor;
+mod file_window;
 mod help;
 mod messages;
 #[cfg(target_os = "macos")]

@@ -974,6 +974,187 @@ fn close_leaves_an_empty_script_and_open_recent_brings_it_back() {
     assert!(!harness.state().menu_entries("File").into_iter().find(|e| e.label == "Open Recent").unwrap().enabled, "an empty list is greyed out");
 }
 
+/// Answers the file window that is up: a file, or Cancel.
+fn answer(harness: &mut Harness<'static, StorytellerApp>, path: Option<std::path::PathBuf>) {
+    harness.state_mut().test_file_window.take().expect("a file window is up").send(path).expect("and waiting");
+    harness.run_steps(3);
+    assert!(harness.state().file_window.is_none(), "answered");
+}
+
+#[test]
+fn nothing_changes_the_script_under_a_file_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut harness, file) = harness(SCRIPT);
+    let before = harness.state().session.script.clone();
+    harness.state_mut().queued.push("file.save_as".into());
+    harness.run_steps(3);
+    assert!(harness.state().file_window.is_some(), "the app goes on drawing while the window is up");
+    for id in ["file.new", "file.open", "edit.undo", "app.open_recent.0", "file.export_text"] {
+        harness.state_mut().queued.push(id.into());
+        harness.run_steps(2);
+    }
+    let state = harness.state();
+    assert!(state.file_window.is_some() && state.prompt.is_none() && state.session.path.as_deref() == Some(file.path()));
+    answer(&mut harness, None);
+    assert_eq!(harness.state().session.script, before);
+    assert_eq!(harness.state().session.path.as_deref(), Some(file.path()), "cancelled: saved nowhere else");
+
+    let to = dir.path().join("Pilot.mstory");
+    harness.state_mut().queued.push("file.save_as".into());
+    harness.run_steps(3);
+    answer(&mut harness, Some(to.clone()));
+    assert!(to.exists() && harness.state().session.path.as_deref() == Some(to.as_path()));
+
+    harness.state_mut().queued.push("file.export_text".into());
+    harness.run_steps(3);
+    answer(&mut harness, Some(dir.path().join("Pilot.txt")));
+    assert!(dir.path().join("Pilot.txt").exists());
+
+    // A window that goes away without an answer is cancelled.
+    harness.state_mut().queued.push("file.open".into());
+    harness.run_steps(3);
+    harness.state_mut().test_file_window = None;
+    harness.run_steps(3);
+    assert!(harness.state().file_window.is_none());
+    harness.state_mut().queued.push("file.open".into());
+    harness.run_steps(3);
+    answer(&mut harness, Some(file.path().to_path_buf()));
+    assert_eq!(harness.state().session.path.as_deref(), Some(file.path()));
+}
+
+#[test]
+fn saving_from_the_unsaved_question_waits_for_the_file_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let to = dir.path().join("Pilot.mstory");
+    let (mut harness, _file) = harness(SCRIPT);
+    harness.state_mut().session.dirty = true;
+    harness.state_mut().session.path = None;
+    harness.state_mut().queued.push("file.new".into());
+    harness.run_steps(4);
+    for path in [None, Some(to.clone())] {
+        harness.get_by_label("Save").click();
+        harness.run_steps(4);
+        answer(&mut harness, path.clone());
+        assert_eq!(harness.state().prompt.is_none(), path.is_some(), "Cancel asks again; a file saves and goes on");
+        assert_eq!(harness.state().session.script.elements.len() > 2, path.is_none(), "and only then is the script put away");
+    }
+    assert!(to.exists());
+}
+
+#[test]
+fn dont_save_throws_nothing_away_until_the_script_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("Missing.mstory");
+    let damaged = dir.path().join("Damaged.mstory");
+    std::fs::write(&damaged, "not a script").unwrap();
+    let another = dir.path().join("Another.fountain");
+    std::fs::write(&another, "INT. ANOTHER - DAY\n\nElsewhere.\n").unwrap();
+    let copies = || crate::recovery::waiting(dir.path()).iter().map(|p| crate::recovery::name_of(p)).collect::<Vec<_>>();
+    let line = "INT. NEVER SAVED - DAY";
+    let (mut harness, _file) = harness("INT. A - DAY\n\nOne.\n");
+    {
+        let state = harness.state_mut();
+        state.run("file.new", Default::default());
+        state.recovery_dir = Some(dir.path().to_path_buf());
+        state.recovery_name = state.fresh_recovery_name();
+        state.run("element.set_text", super::params(&[("index", serde_json::json!(0)), ("text", serde_json::json!(line))]));
+        state.keep_recovery_copy();
+    }
+    let dont_save = |harness: &mut Harness<'static, StorytellerApp>| {
+        harness.run_steps(4);
+        harness.get_by_label("Don't Save").click();
+        harness.run_steps(4);
+    };
+    let still_here = |harness: &Harness<'static, StorytellerApp>, what: &str| {
+        let state = harness.state();
+        assert_eq!((state.session.dirty, state.session.script.elements[0].text.as_str()), (true, line), "{what}: the script is here, unsaved");
+        assert_eq!(copies(), ["Untitled"], "{what}: and so is its recovery copy");
+        assert_eq!(state.recovery_name, "Untitled", "{what}: under its own name");
+    };
+
+    // Open, then Cancel; and Open, then a file that won't.
+    for (what, chosen) in [("cancelled", None), ("missing", Some(missing.clone())), ("damaged", Some(damaged.clone()))] {
+        harness.state_mut().queued.push("file.open".into());
+        dont_save(&mut harness);
+        still_here(&harness, "file window up");
+        answer(&mut harness, chosen);
+        still_here(&harness, what);
+    }
+    // Open Recent, or the Finder, with one that won't open.
+    for path in [missing, damaged] {
+        let ctx = harness.ctx.clone();
+        harness.state_mut().guard_unsaved(&ctx, super::Pending::Open(Some(path)));
+        dont_save(&mut harness);
+        still_here(&harness, "open recent");
+    }
+    // Quitting, when the app doesn't end: it asks again.
+    let ctx = harness.ctx.clone();
+    harness.state_mut().guard_unsaved(&ctx, super::Pending::Close);
+    dont_save(&mut harness);
+    still_here(&harness, "quit");
+    assert!(harness.state().quit_agreed());
+    harness.state_mut().discard_confirmed = std::time::Instant::now().checked_sub(super::QUIT_WITHIN);
+    assert!(!harness.state().quit_agreed(), "a quit that did not happen is no longer agreed to");
+    harness.state_mut().forget_if_discarded();
+    still_here(&harness, "quit later");
+
+    // When the script really goes, so does its copy: to another script, a new one, the app.
+    harness.state_mut().queued.push("file.open".into());
+    dont_save(&mut harness);
+    answer(&mut harness, Some(another));
+    assert!(copies().is_empty() && !harness.state().session.dirty && harness.state().error.is_none());
+    for action in [super::Pending::New, super::Pending::Sample, super::Pending::NewTv(Default::default()), super::Pending::Close] {
+        let quits = matches!(action, super::Pending::Close);
+        let state = harness.state_mut();
+        state.session.dirty = true;
+        state.keep_recovery_copy();
+        assert_eq!(copies().len(), 1);
+        let ctx = harness.ctx.clone();
+        harness.state_mut().guard_unsaved(&ctx, action);
+        dont_save(&mut harness);
+        if quits {
+            assert_eq!(copies().len(), 1, "until the app ends");
+            harness.state_mut().forget_if_discarded();
+        }
+        assert!(copies().is_empty());
+    }
+}
+
+#[test]
+fn a_crash_under_a_file_window_leaves_a_recovery_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    for (n, saved) in [false, true].into_iter().enumerate() {
+        let recovery = dir.path().join(n.to_string());
+        let line = "Typed a moment ago.";
+        {
+            let (mut harness, _file) = harness(SCRIPT);
+            let state = harness.state_mut();
+            state.recovery_dir = Some(recovery.clone());
+            if !saved {
+                state.session.path = None;
+            }
+            state.recovery_name = state.fresh_recovery_name();
+            // Just copied, so the copy made every minute is not due.
+            state.last_autosave = std::time::Instant::now();
+            state.run("element.set_text", super::params(&[("index", serde_json::json!(1)), ("text", serde_json::json!(line))]));
+            assert!(state.session.dirty);
+            assert!(crate::recovery::waiting(&recovery).is_empty());
+            state.queued.push("file.save_as".into());
+            harness.run_steps(3);
+            assert!(harness.state().file_window.is_some());
+            // Dropped here, unanswered, as a crash would leave it.
+        }
+        let (mut harness, _file) = harness("INT. ANOTHER - DAY\n");
+        harness.state_mut().recovery_dir = Some(recovery);
+        assert!(harness.state_mut().find_recovery(), "the next launch offers it");
+        harness.run_steps(2);
+        harness.get_by_label("Open the Copy").click();
+        harness.run_steps(3);
+        let state = harness.state();
+        assert!(state.session.dirty && state.session.script.elements.iter().any(|e| e.text == line), "saved before: {saved}");
+    }
+}
+
 #[test]
 fn a_save_replaces_another_file_only_when_told_to() {
     let dir = tempfile::tempdir().unwrap();

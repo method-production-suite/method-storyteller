@@ -4,6 +4,10 @@ use super::*;
 
 impl StorytellerApp {
     pub(super) fn handle_control(&mut self, ctx: &egui::Context) {
+        // Requests wait while a file window is up.
+        if self.file_window.is_some() {
+            return;
+        }
         let Some(receiver) = self.control.take() else { return };
         // One request at a time while synthetic input is still being delivered.
         while self.automation.injected.is_empty() && self.queued.is_empty() {

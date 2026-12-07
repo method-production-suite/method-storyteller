@@ -22,6 +22,7 @@ use crate::prefs::{APP_ID, Prefs, RECOVERY_DIR};
 use crate::theme;
 
 const AUTOSAVE_EVERY: Duration = Duration::from_secs(60);
+const QUIT_WITHIN: Duration = Duration::from_secs(5);
 /// How long typing pauses before the screen lays the script out again. Until then a key in a
 /// long script does not wait on the whole script's pagination.
 const SETTLE: f64 = 0.5;
@@ -153,6 +154,21 @@ enum Pending {
     Open(Option<PathBuf>),
     Sample,
     NewTv(storyteller_core::model::TvShape),
+}
+
+/// The system's Open or Save window, while it is up (`file_window.rs`).
+struct FileWindow {
+    answer: std::sync::mpsc::Receiver<Option<PathBuf>>,
+    after: AfterFile,
+}
+
+/// What to do with the file chosen.
+enum AfterFile {
+    Open,
+    Save,
+    /// Run a command, with the file as its `path`.
+    Run(String, Map<String, Value>),
+    ExportPdf(Map<String, Value>),
 }
 
 struct TitleDraft {
@@ -292,7 +308,9 @@ pub struct StorytellerApp {
     screenshot: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<egui::ColorImage>>>>,
     queued: Vec<String>,
     prompt: Option<Pending>,
-    discard_confirmed: bool,
+    /// When the writer last agreed to quit, saved or not. It stands for a moment only
+    /// ([`QUIT_WITHIN`]): if the app is still here after that, the quit did not happen.
+    discard_confirmed: Option<Instant>,
     /// Where recovery copies go (`None` with settings in memory, as in tests, unless set).
     recovery_dir: Option<PathBuf>,
     /// A recovery copy found at launch, waiting for the writer's answer.
@@ -300,6 +318,12 @@ pub struct StorytellerApp {
     /// The name the open script's recovery copy goes under: its file's name, made unique among
     /// copies still waiting, or a recovered copy's own name until it is saved.
     recovery_name: String,
+    #[cfg_attr(test, allow(dead_code))] // Tests show no file window.
+    ctx: egui::Context,
+    file_window: Option<FileWindow>,
+    /// Answers the file window a test asked for.
+    #[cfg(test)]
+    test_file_window: Option<std::sync::mpsc::Sender<Option<PathBuf>>>,
     /// A file a save would replace, waiting for a yes.
     replace: Option<PathBuf>,
     title_dialog: Option<TitleDraft>,
@@ -449,10 +473,14 @@ impl StorytellerApp {
             screenshot: std::sync::Arc::default(),
             queued: Vec::new(),
             prompt: None,
-            discard_confirmed: false,
+            discard_confirmed: None,
             recovery_dir: if in_memory { None } else { craft_settings::paths::data_dir(APP_ID).map(|d| d.join(RECOVERY_DIR)) },
             recovered: None,
             recovery_name: String::new(),
+            ctx: cc.egui_ctx.clone(),
+            file_window: None,
+            #[cfg(test)]
+            test_file_window: None,
             replace: None,
             title_dialog: None,
             go_to: None,
@@ -949,6 +977,17 @@ impl StorytellerApp {
         self.editor.pending_focus = Some((self.session.caret.element, self.session.caret.offset));
     }
 
+    fn quit_agreed(&self) -> bool {
+        self.discard_confirmed.is_some_and(|when| when.elapsed() < QUIT_WITHIN)
+    }
+
+    /// The app is ending: work the writer chose not to save is not offered back.
+    fn forget_if_discarded(&self) {
+        if self.quit_agreed() {
+            self.forget_recovery();
+        }
+    }
+
     fn guard_unsaved(&mut self, ctx: &egui::Context, action: Pending) {
         if self.session.dirty {
             self.prompt = Some(action);
@@ -960,7 +999,7 @@ impl StorytellerApp {
     fn perform(&mut self, ctx: &egui::Context, action: Pending) {
         match action {
             Pending::Close => {
-                self.discard_confirmed = true;
+                self.discard_confirmed = Some(Instant::now());
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             Pending::New => {
@@ -976,17 +1015,15 @@ impl StorytellerApp {
                 self.editor.pending_focus = Some((caret.element, 0));
             }
             Pending::Open(path) => {
-                let path = path.or_else(|| {
-                    rfd::FileDialog::new()
-                        .add_filter(
-                            "Screenplay",
-                            &["mstory", "fountain", "spmd", "txt", "osf", "fadein", "fdx", "highland", "docx", "rtf", "md", "markdown"],
-                        )
-                        .pick_file()
-                });
-                if let Some(path) = path {
-                    self.open_path(&path);
-                }
+                let Some(path) = path else {
+                    let dialog = rfd::AsyncFileDialog::new().add_filter(
+                        "Screenplay",
+                        &["mstory", "fountain", "spmd", "txt", "osf", "fadein", "fdx", "highland", "docx", "rtf", "md", "markdown"],
+                    );
+                    self.ask_for_file(crate::file_window::Ask::Open(dialog), AfterFile::Open);
+                    return;
+                };
+                self.open_path(&path);
             }
         }
     }
@@ -1365,11 +1402,15 @@ impl StorytellerApp {
         self.revisions_window(&ctx);
         self.scene_number_dialog(&ctx);
         self.help_windows(&ctx);
+        self.take_file_answer(&ctx);
         self.unsaved_prompt(&ctx);
         self.replace_prompt(&ctx);
         self.recovery_prompt(&ctx);
         for id in std::mem::take(&mut self.queued) {
-            self.run_command(&ctx, &id);
+            // The menu bar still answers while a file window is up; the script must not change.
+            if self.file_window.is_none() {
+                self.run_command(&ctx, &id);
+            }
         }
     }
 }
@@ -1399,6 +1440,16 @@ impl eframe::App for StorytellerApp {
         if let Some(batch) = self.automation.injected.pop_front() {
             raw_input.events.extend(batch);
             ctx.request_repaint();
+        }
+        // A file window is up, and on some systems this one still gets clicks and keys. Ones being
+        // let go of are kept, so none is left held down.
+        if self.file_window.is_some() {
+            raw_input.events.retain(|event| {
+                matches!(
+                    event,
+                    Event::Key { pressed: false, .. } | Event::PointerButton { pressed: false, .. } | Event::PointerGone | Event::WindowFocused(_)
+                )
+            });
         }
     }
 
@@ -1445,7 +1496,7 @@ impl eframe::App for StorytellerApp {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.window_title = title;
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.session.dirty && !self.discard_confirmed {
+        if ctx.input(|i| i.viewport().close_requested()) && self.session.dirty && !self.quit_agreed() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.prompt = Some(Pending::Close);
         }
@@ -1462,6 +1513,7 @@ impl eframe::App for StorytellerApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let _ = self.prefs.flush();
+        self.forget_if_discarded();
     }
 }
 

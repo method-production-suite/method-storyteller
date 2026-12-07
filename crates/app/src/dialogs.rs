@@ -148,13 +148,9 @@ impl StorytellerApp {
             });
         });
         self.reports = if open { Some(pick.unwrap_or(current)) } else { None };
-        if let Some(extension) = export
-            && let Some(path) = self.export_path_as(table.name, extension)
-        {
+        if let Some(extension) = export {
             let id = if current == "characters" { "character.table".to_string() } else { format!("report.{current}") };
-            let mut params = Map::new();
-            params.insert("path".into(), json!(path.display().to_string()));
-            self.run(&id, params);
+            self.ask_where_to_export(table.name, extension, AfterFile::Run(id, Map::new()));
         }
     }
 
@@ -400,9 +396,12 @@ impl StorytellerApp {
         if selection.revised_only {
             target.insert("revised_only".into(), json!(true));
         }
-        let Some(path) = self.export_path(FileFormat::Pdf.extension()) else { return };
-        target.insert("path".into(), json!(path.display().to_string()));
-        match self.registry.run("file.export_pdf", &mut self.session, &target) {
+        self.ask_where_to_export("", FileFormat::Pdf.extension(), AfterFile::ExportPdf(target));
+    }
+
+    /// Exports the PDF the Export PDF dialog described, and closes the dialog if that worked.
+    pub(super) fn export_pdf_to(&mut self, target: &Map<String, Value>) {
+        match self.registry.run("file.export_pdf", &mut self.session, target) {
             Ok(outcome) => {
                 self.export_pdf = None;
                 if let Some(message) = outcome.message {
@@ -1055,7 +1054,7 @@ impl StorytellerApp {
     }
 
     pub(super) fn unsaved_prompt(&mut self, ctx: &egui::Context) {
-        if self.prompt.is_none() || self.replace.is_some() {
+        if self.prompt.is_none() || self.replace.is_some() || self.file_window.is_some() {
             return;
         }
         let mut answer = None;
@@ -1082,9 +1081,9 @@ impl StorytellerApp {
                 }
             }
             Some("discard") => {
+                // Nothing is thrown away yet: a file window cancelled, a file that won't open or
+                // a quit that doesn't happen leaves the script here, still unsaved.
                 if let Some(action) = self.prompt.take() {
-                    self.forget_recovery();
-                    self.session.dirty = false;
                     self.perform(ctx, action);
                 }
             }
