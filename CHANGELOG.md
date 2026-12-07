@@ -13,6 +13,7 @@ for its own version in Help > What's New, once after an update.
   export it again.
 - Locked pages keep their numbers in more cases when dialogue runs across pages.
 - On a Mac, an Open or Save window could make the app quit unexpectedly. It no longer does.
+- On a Mac, Undo, Cut, Copy, Paste and Select All work in the name box of a Save window.
 - Choosing Don't Save and then not opening another script keeps the one you have, still unsaved.
 - On Linux, saving under a name typed without its ending asks before replacing a script.
 - A script with a very long paragraph or speech opens quickly.

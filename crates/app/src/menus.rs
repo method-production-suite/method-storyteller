@@ -128,6 +128,7 @@ impl StorytellerApp {
                 }
             }
             native.set_recent(&self.recent_items());
+            native.set_file_window(self.file_window.is_some());
             self.native = Some(native);
         }
     }
