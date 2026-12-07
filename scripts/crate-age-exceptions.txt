@@ -9,3 +9,4 @@
 #   names its one release, "release vX.Y.Z"; only that tag may ship it.
 # Remove a line once the version is 14 days old.
 pin-project-lite 0.2.19   # ages-out 2026-12-16: 0.2.17 and every version before 0.2.19 are yanked
+serde_json 1.0.157   # RUSTSEC-2026-0649 for serde_json, RUSTSEC-2026-0650 for serde_json: both fixed in 1.0.157
