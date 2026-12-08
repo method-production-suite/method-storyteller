@@ -36,19 +36,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: The crate-age script is method-libs' own
-        # One script for the suite (SUITE-STANDARDS.md §6), kept in method-libs: this copy must
-        # match it at a commit on method-libs' main. The compare call is there because GitHub
+      - name: The crate-age and release scripts are method-libs' own
+        # One copy for the suite (SUITE-STANDARDS.md §6), kept in method-libs: these must match
+        # it at a commit on method-libs' main. The compare call is there because GitHub
         # also serves a fork's commits under the repository's name.
         env:
-          METHOD_LIBS: 538a0a727b150f7fa65d37807fec3e6516c59581
+          METHOD_LIBS: c84ca461bfa21b365a5523cb49f7dd4cbdf120dd
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           libs=method-production-suite/method-libs
           status="$(gh api "repos/$libs/compare/$METHOD_LIBS...main" --jq .status)"
           case "$status" in ahead | identical) ;; *) echo "::error::$METHOD_LIBS is not on method-libs' main"; exit 1 ;; esac
-          curl -fsSL --retry 5 "https://raw.githubusercontent.com/$libs/$METHOD_LIBS/scripts/check-crate-ages.py" | cmp - scripts/check-crate-ages.py
+          for script in scripts/check-crate-ages.py scripts/release/{expected.py,latest.py,sign-mac.sh,sign-update.sh,install-minisign.sh}; do
+            curl -fsSL --retry 5 "https://raw.githubusercontent.com/$libs/$METHOD_LIBS/$script" | cmp - "$script"
+          done
       - name: Check crate ages
         # -I: a file beside the script must not stand in for one of Python's own modules.
         env:

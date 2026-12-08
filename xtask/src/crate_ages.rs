@@ -104,21 +104,12 @@ fn the_committed_exceptions_parse() {
 }
 
 #[test]
-fn the_release_workflow_names_its_tag_to_the_crate_age_check() {
+fn the_release_runs_the_strict_check_for_its_tag_before_it_compiles() {
     let workflow = std::fs::read_to_string(repo().join(".github/workflows/release.yml")).expect("release.yml");
-    assert!(workflow.contains("VERSION: ${{ steps.tag.outputs.version }}"), "the check is given the version the tag step settled");
-    assert!(
-        workflow.contains("run: python3 -I scripts/check-crate-ages.py --release --tag \"v$VERSION\""),
-        "release.yml's --release run must pass the tag, or no override can hold"
-    );
-}
-
-#[test]
-fn the_key_check_runs_the_strict_check_before_it_builds_or_signs() {
-    let workflow = std::fs::read_to_string(repo().join(".github/workflows/updater-key-check.yml")).expect("updater-key-check.yml");
-    let ages = workflow.find("run: python3 -I scripts/check-crate-ages.py --release\n").expect("the strict check");
-    assert!(ages < workflow.find("run: cargo").expect("the build"));
-    assert!(ages < workflow.find("secrets.").expect("the key"));
+    let version = workflow.find("version=\"$(python3 -I scripts/release/expected.py version)\"\n").expect("the version is Cargo.toml's");
+    let ages = workflow.find("python3 -I scripts/check-crate-ages.py --release --tag \"v$version\"\n").expect("the strict check, with the tag");
+    assert!(version < ages);
+    assert!(ages < workflow.find("run: cargo").expect("the first build"));
 }
 
 #[test]

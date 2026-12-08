@@ -1,0 +1,30 @@
+{
+  "name": "Method Storyteller",
+  "repo": "method-production-suite/method-storyteller",
+  "cargo_toml": "Cargo.toml",
+  "public_key_file": "crates/app/src/updates.rs",
+  "notes_file": "docs/releases/{version}.md",
+  "app": "Method Storyteller.app",
+  "bundle_id": "com.methodstoryteller.desktop",
+  "executable": "method-storyteller-app",
+  "helpers": [],
+  "files": [
+    "Contents/Info.plist",
+    "Contents/PkgInfo",
+    "Contents/MacOS/method-storyteller-app",
+    "Contents/Resources/AppIcon.icns",
+    "Contents/Resources/document-osf.icns",
+    "Contents/Resources/document-fountain.icns",
+    "Contents/Resources/document-fdx.icns",
+    "Contents/Resources/document-mstory.icns"
+  ],
+  "archs": ["arm64", "x86_64"],
+  "platforms": ["darwin-aarch64", "darwin-x86_64"],
+  "dmg": "Method-Storyteller-macOS.dmg",
+  "archive": "Method-Storyteller_{version}_universal.app.tar.gz",
+  "other_files": [
+    "Method-Storyteller-windows-x64-setup.exe",
+    "Method-Storyteller-linux-amd64.deb",
+    "Method-Storyteller-linux-x86_64.AppImage"
+  ]
+}

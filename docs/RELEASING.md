@@ -2,8 +2,8 @@
 
 A release is a version tag, `v<version>`, on `main`. Pushing it starts
 [`.github/workflows/release.yml`](../.github/workflows/release.yml), which checks the tag
-against the version, builds and packages every platform, signs and notarizes the Mac build
-when the secrets are there, and drafts a GitHub Release. **Nothing is published by the
+against the version, builds and packages every platform, signs and notarizes the Mac build,
+checks the result, and drafts a GitHub Release. **Nothing is published by the
 workflow.** A person checks the draft and publishes it.
 
 Every release also follows the suite's shared checklist,
@@ -32,8 +32,7 @@ and owner's overrides in `scripts/crate-age-exceptions.txt`. The check,
 
 craft-libs and method-libs come from git at one pinned commit each. Moving a `rev` in
 `Cargo.toml` means changing the same commit in `scripts/crate-age-git-allow.txt`, or the check
-refuses it. A release re-run by hand uses its tag's own script and lists; tags up to v0.8.0
-are refused, since their script takes no list.
+refuses it.
 
 ## Release notes
 
@@ -50,17 +49,23 @@ website and in the README never go stale:
 
 | File | Platform | How it is made |
 |---|---|---|
-| `Method-Storyteller-macOS.dmg` | macOS 11 or later, one universal app for Apple silicon and Intel | `cargo xtask bundle-macos --target universal-apple-darwin`, then `cargo xtask dmg-macos` |
+| `Method-Storyteller-macOS.dmg` | macOS 11 or later, one universal app for Apple silicon and Intel | `cargo xtask bundle-macos --target universal-apple-darwin`, then `scripts/release/sign-mac.sh` |
 | `Method-Storyteller-windows-x64-setup.exe` | Windows 10 or later, x64 | `cargo xtask package-windows` (Inno Setup 6) |
 | `Method-Storyteller-linux-amd64.deb` | Debian and Ubuntu, x86_64 | `cargo xtask package-linux` (`dpkg-deb`) |
 | `Method-Storyteller-linux-x86_64.AppImage` | Other Linux, x86_64 | `cargo xtask package-linux --appimagetool <path> --runtime <path>` |
-| `SHA256SUMS` | | the assemble job: one line per file of the release (installers, the updater archive and its signature, `latest.json`), checked before the draft is made |
-| `SHA256SUMS.minisig` | | the sign job: `SHA256SUMS` signed with the update key (`cargo xtask sign-file`), checked against the app's public key first; check it with `minisign -Vm SHA256SUMS -P <the public key>`. Required: without the update key the sign job fails and nothing is drafted |
+| `SHA256SUMS` | | `scripts/release/sign-update.sh`: one line per file of the release (installers, the updater archive and its signature, `latest.json`) |
+| `SHA256SUMS.minisig` | | the same script: `SHA256SUMS` signed with the update key; check it with `minisign -Vm SHA256SUMS -P <the public key>`. Required: without the update key nothing is drafted |
 
 The packaging code is `xtask/src/package.rs`; the files it reads are in `packaging/`:
 `macos/Info.plist` (bundle id `com.methodstoryteller.desktop`, display name "Method
 Storyteller", executable `method-storyteller-app`; `{{VERSION}}` is filled in),
 `windows/method-storyteller.iss`, `linux/method-storyteller.desktop`, and `icons/`.
+
+The scripts in `scripts/release/` are the suite's: change them in
+[method-libs](https://github.com/method-production-suite/method-libs#the-release-scripts), never
+here, then copy them and move the commit in `ci.yml` that they are compared with. Storyteller's own part
+is `scripts/release/values.json`. It lists every file in the Mac app and every file of a
+release, and a release with one more or one fewer stops: a file added to the bundle goes there too.
 
 Everything lands in `bundle/<platform>/` in the build folder: `target/`, or on the suite's
 Macs the shared cache `~/.cache/method-target/method-storyteller/main` (one folder per checkout), which every local cargo
@@ -103,7 +108,7 @@ From an up-to-date `main` with a clean tree (`0.2.0` stands for the new version)
    "$CARGO_TARGET_DIR/x86_64-apple-darwin/debug/method-storyteller" --version` and one headless launch
    of the app. Open a pull request with those changes (MReview reviews it). Merge it when
    it is approved and green.
-4. Rehearse: Actions > release > Run workflow on `main`, the tag left empty. It builds,
+4. Rehearse: Actions > release > Run workflow on `main`. It builds,
    signs, notarizes and checks the merge commit exactly as a release would, and drafts
    nothing. It runs no tests, so also run Actions > full > Run workflow on `main`, the same
    commit: the tests on macOS, Windows and Linux (0.7.0 found this). Wait for both to be green.
@@ -124,8 +129,9 @@ From an up-to-date `main` with a clean tree (`0.2.0` stands for the new version)
 Never move, delete or force-push a public tag: fix a problem with the next patch version.
 
 To rebuild an existing tag's draft (a runner failed, say), run the workflow by hand
-(Actions > release > Run workflow) with the tag. It refreshes the files and the notes of a
-draft and refuses a release that is already published.
+(Actions > release > Run workflow, with the tag chosen under "Use workflow from"). It refreshes
+the files and the notes of a draft and refuses a release that is already published. It runs the
+tag's own workflow, so this works for tags after 0.9.0.
 
 ## Before publishing the draft
 
@@ -142,8 +148,8 @@ draft and refuses a release that is already published.
   `SHA256SUMS.minisig` verifies it against the app's public key.
 - Check the updater files are there: `Method-Storyteller_<version>_universal.app.tar.gz`, its
   `.sig`, and `latest.json` naming this version with `darwin-aarch64` and `darwin-x86_64`
-  entries, both for that one archive. The workflow already refused a signature that does not
-  check against the app's public key. Once the draft is published,
+  entries, both for that one archive. The workflow has already installed it with the app's own
+  updater. Once the draft is published,
   `releases/latest/download/latest.json` serves it and installed apps on Macs find the update
   within six hours (or at once with Help > Check for Updates).
 - Then publish. Afterwards, the shared checklist's "After publishing" steps (the website,
@@ -154,66 +160,62 @@ draft and refuses a release that is already published.
 
 The suite uses the same secret names in every repository (Method Budget's set), so one
 1Password item feeds them all. They live in the team 1Password vault and in this
-repository's Actions secrets, nowhere else. The maintainer sets them from a terminal signed
+repository's `release` environment, which only `main` and `v*` tags may use, nowhere else. The maintainer sets them from a terminal signed
 in to GitHub; each command asks for the value or reads it from standard input:
 
 ```bash
-gh secret set DEVELOPER_ID_CERT_P12_BASE64 -R method-production-suite/method-storyteller
-gh secret set CERT_PASSWORD -R method-production-suite/method-storyteller
-gh secret set KEYCHAIN_PASSWORD -R method-production-suite/method-storyteller
-gh secret set AC_API_KEY_ID -R method-production-suite/method-storyteller
-gh secret set AC_API_ISSUER_ID -R method-production-suite/method-storyteller
-gh secret set AC_API_KEY_P8_BASE64 -R method-production-suite/method-storyteller
-gh secret set TAURI_SIGNING_PRIVATE_KEY -R method-production-suite/method-storyteller
-gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD -R method-production-suite/method-storyteller
+gh secret set DEVELOPER_ID_CERT_P12_BASE64 --env release -R method-production-suite/method-storyteller
+gh secret set CERT_PASSWORD --env release -R method-production-suite/method-storyteller
+gh secret set KEYCHAIN_PASSWORD --env release -R method-production-suite/method-storyteller
+gh secret set AC_API_KEY_ID --env release -R method-production-suite/method-storyteller
+gh secret set AC_API_ISSUER_ID --env release -R method-production-suite/method-storyteller
+gh secret set AC_API_KEY_P8_BASE64 --env release -R method-production-suite/method-storyteller
+gh secret set TAURI_SIGNING_PRIVATE_KEY --env release -R method-production-suite/method-storyteller
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release -R method-production-suite/method-storyteller
 ```
 
-| Secret | Value | Turns on |
+| Secret | Value | Used by |
 |---|---|---|
-| `DEVELOPER_ID_CERT_P12_BASE64` | the Developer ID Application certificate with its private key, exported as a `.p12`, base64-encoded | signing the Mac app and disk image (with the next two) |
-| `CERT_PASSWORD` | the password the `.p12` was exported with | |
-| `KEYCHAIN_PASSWORD` | any long random string (it only locks the throwaway keychain on the build machine) | |
-| `AC_API_KEY_ID` | the App Store Connect API key's ID | notarizing and stapling (with the next two, and signing) |
-| `AC_API_ISSUER_ID` | that key's Issuer ID | |
-| `AC_API_KEY_P8_BASE64` | the key's `.p8` file, base64-encoded | |
-| `TAURI_SIGNING_PRIVATE_KEY` | the minisign update key, as the base64 of its secret key box ("Method Storyteller - Update signing key" in 1Password; key ID C4D0E2230F7A95FB) | the updater archive, its `.sig` and `latest.json` (with the next one, and a notarized Mac build) |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | that key's password | |
-| `WINDOWS_CERTIFICATE` | a code signing `.pfx`, base64-encoded (none exists, and none is planned) | signing the Windows installer (with the next one) |
-| `WINDOWS_CERTIFICATE_PASSWORD` | that `.pfx`'s password | |
+| `DEVELOPER_ID_CERT_P12_BASE64` | the Developer ID Application certificate with its private key, exported as a `.p12`, base64-encoded | `sign-mac` |
+| `CERT_PASSWORD` | the password the `.p12` was exported with | `sign-mac` |
+| `KEYCHAIN_PASSWORD` | any long random string (it only locks the throwaway keychain on the build machine) | `sign-mac` |
+| `AC_API_KEY_ID` | the App Store Connect API key's ID | `sign-mac` |
+| `AC_API_ISSUER_ID` | that key's Issuer ID | `sign-mac` |
+| `AC_API_KEY_P8_BASE64` | the key's `.p8` file, base64-encoded | `sign-mac` |
+| `TAURI_SIGNING_PRIVATE_KEY` | the minisign update key, as the base64 of its secret key box ("Method Storyteller - Update signing key" in 1Password; key ID C4D0E2230F7A95FB) | `sign-update` |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | that key's password | `sign-update` |
 
-The Mac build is signed with whichever Developer ID Application identity the `.p12` holds;
-its name is masked in the logs and never written in the repository. Without the Apple
-secrets the Mac build is ad-hoc signed, and the draft's description says the first launch
-needs System Settings > Privacy & Security > Open Anyway. With the Windows secrets both the
-app and the installer are signed; without them both are unsigned. The job log says
-what was skipped.
+All eight are required: a job without one of its own stops, and nothing is drafted. The Mac
+build is signed with the one Developer ID Application identity the `.p12` holds; its name is
+never written in the repository. The Windows app and installer are not signed.
 
 Updates: the update key's names are the suite's (Method Budget's), though Storyteller does not
-use Tauri; `cargo xtask updater-archive` signs with the `minisign` crate the suite updater is
-tested against. The public half is `PUBKEY` in `crates/app/src/updates.rs`; a new key means a
-new `PUBKEY` in a release first, or installed apps refuse the next update. Without the key the
-release fails at the sign job and nothing is drafted. Without notarizing, the release has no
-updater files and installed apps do not see it.
-
-After the signing tools change (the `minisign` crate, the key format), and before the next tag,
-run Actions > updater-key-check > Run workflow on `main`. It signs a throwaway bundle with the
-real key and checks the signature against the app's `PUBKEY`, as a release does, without the key
-leaving GitHub. It first runs the release's crate-age check, so it stops there while a crate is
-still ageing out. Red at the signing or checking step means the next release's update would be
-refused: fix it first.
+use Tauri. The public half is `PUBKEY` in `crates/app/src/updates.rs`, and the release stops if the
+key is not its other half. A new key means a new `PUBKEY` in a release first, or installed apps
+refuse the next update. A rehearsal uses the real key and checks what it signs, so it also
+proves the key still works.
 
 ## The release workflow
 
-| Job | Permissions | What it does |
+| Job | Keys and permissions | What it does |
 |---|---|---|
-| `check` | contents: read | `cargo xtask release-check` (xtask/src/release.rs): the tag is `v` plus the version in `Cargo.toml`, points at a commit on `main`, and `docs/releases/<version>.md` is written; with no tag, on `main`, a rehearsal of main's latest commit. Every other job checks out that commit, by its hash |
-| `build` (macOS universal, Windows x64, Linux x64) | contents: read | compiles everything first, before any secret reaches the runner (on macOS both slices, joined with `lipo`); then packages each platform with `--no-build`; on macOS signs, notarizes, staples and verifies (every executable must be exactly `x86_64 arm64`), each only when its secrets are there; then, with the update key, packs and signs the updater archive; on Windows signs the app and the installer only with a certificate |
-| `assemble` | contents: read | `cargo xtask release-files` (xtask/src/release.rs): checks all four installers are there, writes `latest.json` after checking the archive's signature against the app's public key (one universal archive under `darwin-aarch64` and `darwin-x86_64`), writes and checks `SHA256SUMS` (one line per file of the release); runs in a rehearsal too |
-| `sign` | contents: read | builds the release tool, then signs `SHA256SUMS` with the update key as `SHA256SUMS.minisig`; fails without the key; runs in a rehearsal too |
-| `draft` | contents: write (the only job with it) | runs `gh release create --draft` with the notes and the files; skipped in a rehearsal |
+| `check` | none | the crate ages; then `cargo xtask release-check` (xtask/src/release.rs): the tag is `v` plus the version in `Cargo.toml`, points at this commit, on `main`, and `docs/releases/<version>.md` is written; on `main`, a rehearsal |
+| `compile-mac`, `compile-windows`, `compile-linux` | none | compile and package each platform: the Mac app ad-hoc signed, the others finished |
+| `sign-mac` | the Apple secrets | `scripts/release/sign-mac.sh`: checks the app against `values.json`, then signs, notarizes and staples it, and makes the disk image and the updater archive |
+| `sign-update` | the update key | `scripts/release/sign-update.sh`: signs the updater archive, writes `latest.json` (the one universal archive under `darwin-aarch64` and `darwin-x86_64`) and `SHA256SUMS`, and signs that |
+| `verify` | none | `cargo xtask release-verify`: checks the signatures and checksums, installs the update with the app's own updater, asks Gatekeeper, and starts both slices |
+| `draft` | contents: write (the only job with it) | runs `gh release create --draft` with the notes and `sign-update`'s files; only on a tag |
 
-Only first-party actions are used, each pinned to the suite's full commit SHA. Each secret
-is given only to the steps that use it. The two AppImage tools (appimagetool and its
+Every job builds the commit the run started on. Each gets a machine of its own, and the two that
+hold keys compile nothing and run nothing another job made. They download each file by artifact
+ID into a folder of its own under `RUNNER_TEMP`, and the scripts check its SHA-256 against the one
+its job gave. xtask's `release_workflow` test holds the workflow to all of this.
+
+To try the signing scripts on a Mac, with no keys: `cargo xtask bundle-macos --target
+universal-apple-darwin`, pack the app as the workflow's `compile-mac` does, and run
+`scripts/release/sign-mac.sh --rehearse` on it. It signs ad hoc and asks nothing of Apple.
+
+Only first-party actions are used, each pinned to the suite's full commit SHA. The two AppImage tools (appimagetool and its
 runtime) are downloaded from the AppImage project's GitHub releases and checked against
 SHA-256 sums pinned in the workflow; to move to newer ones, update the URLs and the sums
 together.
