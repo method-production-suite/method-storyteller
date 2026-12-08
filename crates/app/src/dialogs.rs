@@ -801,8 +801,8 @@ impl StorytellerApp {
             ui.horizontal(|ui| {
                 let ok = ui.button("Create");
                 self.automation.add("dialog.new_tv.create", "button", "Create", &ok);
-                create |= ok.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let cancel = ui.button("Cancel");
+                create |= ok.clicked() || (!cancel.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 self.automation.add("dialog.new_tv.cancel", "button", "Cancel", &cancel);
                 close |= cancel.clicked();
             });
@@ -1054,7 +1054,7 @@ impl StorytellerApp {
     }
 
     pub(super) fn unsaved_prompt(&mut self, ctx: &egui::Context) {
-        if self.prompt.is_none() || self.replace.is_some() || self.file_window.is_some() {
+        if self.prompt.is_none() || self.replace.is_some() || self.set_aside.is_some() || self.file_window.is_some() {
             return;
         }
         let mut answer = None;

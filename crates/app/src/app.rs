@@ -324,6 +324,11 @@ pub struct StorytellerApp {
     /// Answers the file window a test asked for.
     #[cfg(test)]
     test_file_window: Option<std::sync::mpsc::Sender<Option<PathBuf>>>,
+    /// A save that would drop the script's set-aside text, waiting for a yes.
+    set_aside: Option<PathBuf>,
+    /// The last yes: the file, and the set-aside text it was said of. Saving there again is not
+    /// asked about, unless there is more.
+    set_aside_agreed: Option<(PathBuf, Vec<String>)>,
     /// A file a save would replace, waiting for a yes.
     replace: Option<PathBuf>,
     title_dialog: Option<TitleDraft>,
@@ -481,6 +486,8 @@ impl StorytellerApp {
             file_window: None,
             #[cfg(test)]
             test_file_window: None,
+            set_aside: None,
+            set_aside_agreed: None,
             replace: None,
             title_dialog: None,
             go_to: None,
@@ -1403,6 +1410,8 @@ impl StorytellerApp {
         self.revisions_window(&ctx);
         self.scene_number_dialog(&ctx);
         self.help_windows(&ctx);
+        // Before anything that can ask it, so the key that led to the question never answers it.
+        self.set_aside_prompt(&ctx);
         self.take_file_answer(&ctx);
         self.unsaved_prompt(&ctx);
         self.replace_prompt(&ctx);
@@ -1471,6 +1480,7 @@ impl eframe::App for StorytellerApp {
         self.open_from_finder(ctx);
         if self.prompt.is_none()
             && self.replace.is_none()
+            && self.set_aside.is_none()
             && self.title_dialog.is_none()
             && self.go_to.is_none()
             && self.rename.is_none()

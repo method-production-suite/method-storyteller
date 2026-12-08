@@ -1718,3 +1718,50 @@ fn text_put_in_at_a_caret_marks_as_typing_does() {
     run(&registry, &mut s, "edit.replace_range", params);
     assert_eq!(s.script.elements[1].revised, [Revised { from: 4, to: 16, set: 1 }]);
 }
+
+#[test]
+fn a_save_never_drops_set_aside_text_unless_told_to() {
+    use storyteller_engine::files::FileProblem;
+    let registry = Registry::new();
+    let dir = tempfile::tempdir().unwrap();
+    let source = "INT. A - DAY\n\n/* Kept for later. */\n\nOne.\n\n/* And the end. */\n";
+    let run_with = |s: &mut Session, id: &str, params: Value| registry.run(id, s, params.as_object().unwrap());
+    for extension in ["mstory", "osf", "fadein", "fdx"] {
+        let mut s = Session::new(storyteller_core::fountain::parse(source).unwrap());
+        s.dirty = true;
+        let path = dir.path().join(format!("Pilot.{extension}"));
+        let target = json!({ "path": path.display().to_string() });
+        // To a new file, over another, and to the script's own.
+        for (id, there) in [("file.save_as", None), ("file.save_as", Some("another script")), ("file.save", Some("as it was"))] {
+            if let Some(there) = there {
+                std::fs::write(&path, there).unwrap();
+            }
+            if id == "file.save" {
+                (s.path, s.format) = (Some(path.clone()), storyteller_engine::files::FileFormat::from_path(&path));
+            }
+            let refused = run_with(&mut s, id, target.clone()).expect_err("the set-aside text would be lost");
+            assert_eq!(refused.file_problem(), Some(FileProblem::SetAside), "{extension}: {refused}");
+            assert!(refused.to_string().contains("drop_set_aside"), "says how to go ahead: {refused}");
+            assert_eq!(std::fs::read_to_string(&path).ok().as_deref(), there, "{extension}: nothing is written");
+            assert!(s.dirty && s.script.lists.is_empty());
+        }
+        let saved = run_with(&mut s, "file.save", json!({ "drop_set_aside": true })).unwrap();
+        assert!(saved.message.unwrap().contains("2 passages of set-aside text"), "{extension}");
+        assert!(storyteller_engine::files::open(&path).is_ok() && !s.dirty);
+    }
+    // Fountain keeps it, and a script with none is never held up.
+    let mut s = Session::new(storyteller_core::fountain::parse(source).unwrap());
+    let fountain = dir.path().join("Kept.fountain");
+    run_with(&mut s, "file.save_as", json!({ "path": fountain.display().to_string() })).unwrap();
+    assert!(std::fs::read_to_string(&fountain).unwrap().contains("/* Kept for later. */"));
+    // An export leaves the script as it is, and says what its copy lacks.
+    let copy = dir.path().join("Copy.osf");
+    let exported = run_with(&mut s, "file.export_osf", json!({ "path": copy.display().to_string() })).unwrap();
+    assert!(exported.message.unwrap().contains("set-aside text"));
+    // Pasted into a package, which has been saved before.
+    let mut s = Session::new(storyteller_core::fountain::parse("INT. A - DAY\n\nOne.\n").unwrap());
+    let package = dir.path().join("Pasted.mstory");
+    run_with(&mut s, "file.save_as", json!({ "path": package.display().to_string() })).unwrap();
+    run_with(&mut s, "edit.paste_screenplay", json!({ "index": 1, "text": source })).unwrap();
+    assert!(run_with(&mut s, "file.save", json!({})).is_err(), "an ordinary Save asks too");
+}
