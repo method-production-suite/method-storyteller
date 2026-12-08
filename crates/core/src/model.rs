@@ -1265,6 +1265,11 @@ impl Script {
         Script { elements: vec![Element::new(ElementKind::SceneHeading, "")], ..Script::default() }
     }
 
+    /// The text set aside in the script: its Fountain boneyard blocks, in order.
+    pub fn set_aside(&self) -> impl Iterator<Item = &String> {
+        self.elements.iter().flat_map(|e| &e.boneyard).chain(&self.boneyard_end)
+    }
+
     /// The positions of the script's New Act lines, in order.
     pub fn acts(&self) -> Vec<usize> {
         self.elements.iter().enumerate().filter(|(_, e)| e.kind == ElementKind::NewAct).map(|(i, _)| i).collect()

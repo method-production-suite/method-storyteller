@@ -84,3 +84,19 @@ fn pdf_takes_a_watermark_before_or_after_the_output() {
     assert!(String::from_utf8_lossy(&missing.stderr).contains("--watermark needs"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn set_aside_text_is_never_dropped_silently() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("set-aside");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("Pilot.fountain");
+    std::fs::write(&script, "INT. A - DAY\n\n/* Kept for later. */\n\nOne.\n").unwrap();
+    let (converted, saved) = (dir.join("Pilot.osf"), dir.join("Pilot.mstory"));
+    // A conversion leaves the script there, and says what the copy lacks.
+    let output = Command::new(BIN).arg("convert").args([&script, &converted]).output().unwrap();
+    assert!(output.status.success() && String::from_utf8_lossy(&output.stderr).contains("set-aside text"));
+    // A save is refused.
+    let output = Command::new(BIN).arg("run").arg(&script).arg("file.save_as").arg(format!("path={}", saved.display())).output().unwrap();
+    assert!(!output.status.success() && String::from_utf8_lossy(&output.stderr).contains("drop_set_aside") && !saved.exists());
+}

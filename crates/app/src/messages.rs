@@ -33,7 +33,7 @@ pub fn open_failed(path: &Path, problem: Option<FileProblem>, detail: &str) -> S
         FileProblem::Pdf => "A PDF is a printed script. Open the .fountain, .osf or .fdx it was made from.".to_string(),
         FileProblem::TooLarge => format!("{}.", capitalized(detail)),
         FileProblem::NotAScript => format!("It is not a script Method Storyteller can read ({detail})."),
-        FileProblem::StorageFull | FileProblem::ReadOnly | FileProblem::Other => format!("({detail})"),
+        FileProblem::StorageFull | FileProblem::ReadOnly | FileProblem::SetAside | FileProblem::Other => format!("({detail})"),
     };
     format!("“{name}” did not open. {reason}")
 }

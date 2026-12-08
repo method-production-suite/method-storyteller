@@ -2,6 +2,22 @@
 
 use super::*;
 
+/// Saves without the script's set-aside text, in a format that cannot hold it.
+const DROP_SET_ASIDE: ParamSpec =
+    param("drop_set_aside", ParamType::Bool, false, "Save even though the file cannot keep the set-aside text (/* … */), which only Fountain does");
+
+/// Refuses a save that would drop the script's set-aside text, unless told to go ahead.
+fn keep_set_aside(session: &Session, params: &Params, format: FileFormat) -> Result<(), CommandError> {
+    if opt_bool(params, "drop_set_aside")?.unwrap_or(false) || files::set_aside_warning(&session.script, format).is_none() {
+        return Ok(());
+    }
+    let detail = format!(
+        "not saved: a .{} file cannot keep the script's set-aside text (/* … */); save as .fountain to keep it, or pass drop_set_aside=true to save without it",
+        format.extension()
+    );
+    Err(CommandError::File { problem: files::FileProblem::SetAside, detail })
+}
+
 /// File: new, open, save and the exports.
 pub(super) fn file_commands() -> Vec<Command> {
     use ParamType::*;
@@ -73,10 +89,11 @@ pub(super) fn file_commands() -> Vec<Command> {
             label: "Save",
             menu: "File/Save",
             shortcut: Some("Cmd+S"),
-            params: &[],
+            params: const { &[DROP_SET_ASIDE] },
             enabled: has_path,
-            run: |s, _| {
+            run: |s, p| {
                 let path = s.path.clone().ok_or(CommandError::Missing("path"))?;
+                keep_set_aside(s, p, s.format)?;
                 s.learn_before_saving();
                 files::save(&s.script, &path, s.format, &s.layout)?;
                 s.dirty = false;
@@ -89,7 +106,12 @@ pub(super) fn file_commands() -> Vec<Command> {
             label: "Save As…",
             menu: "File/Save As…",
             shortcut: Some("Cmd+Shift+S"),
-            params: const { &[param("path", Path, true, "Destination; .fdx saves FDX, .osf or .fadein Open Screenplay Format, anything else Fountain")] },
+            params: const {
+                &[
+                    param("path", Path, true, "Destination; .fdx saves FDX, .osf or .fadein Open Screenplay Format, anything else Fountain"),
+                    DROP_SET_ASIDE,
+                ]
+            },
             enabled: always,
             run: |s, p| {
                 let path = path(p, "path")?;
@@ -97,6 +119,7 @@ pub(super) fn file_commands() -> Vec<Command> {
                     FileFormat::Pdf => return Err(CommandError::Invalid { name: "path", reason: "use file.export_pdf for PDF".into() }),
                     other => other,
                 };
+                keep_set_aside(s, p, format)?;
                 s.learn_before_saving();
                 files::save(&s.script, &path, format, &s.layout)?;
                 s.path = Some(path.clone());

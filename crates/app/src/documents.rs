@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::file_window::Ask;
+use storyteller_engine::files::FileProblem;
 
 impl StorytellerApp {
     pub(super) fn open_path(&mut self, path: &Path) {
@@ -39,8 +40,10 @@ impl StorytellerApp {
         self.editor = EditorState::default();
         self.editor.pending_focus = Some((0, 0));
         self.discard_confirmed = None;
-        // That question was about the script before.
+        // Those questions were about the script before.
         self.replace = None;
+        self.set_aside = None;
+        self.set_aside_agreed = None;
         self.sample = false;
         // The sample's line goes with the sample (open_sample sets it again after this).
         if self.status == sample::SAMPLE_LINE {
@@ -153,7 +156,18 @@ impl StorytellerApp {
         let old_stem = Some(self.recovery_name.clone());
         let mut params = Map::new();
         params.insert("path".into(), json!(path.display().to_string()));
+        if let Some((agreed, blocks)) = &self.set_aside_agreed
+            && agreed == path
+            && self.session.script.set_aside().all(|block| blocks.contains(block))
+        {
+            params.insert("drop_set_aside".into(), json!(true));
+        }
         if let Err(error) = self.try_run("file.save_as", params) {
+            if error.file_problem() == Some(FileProblem::SetAside) {
+                self.set_aside = Some(path.to_path_buf());
+                self.ctx.request_repaint();
+                return false;
+            }
             self.error = Some(crate::messages::save_failed(path, error.file_problem(), &error.to_string()));
         }
         let saved = self.error.is_none() && !self.session.dirty;
@@ -205,10 +219,51 @@ impl StorytellerApp {
         ctx.request_repaint();
     }
 
+    /// Asks before a save drops the script's set-aside text. Only Save Without It does; a question
+    /// about unsaved changes that led here waits behind this one.
+    pub(super) fn set_aside_prompt(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.set_aside.clone() else { return };
+        let kind = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let mut answer = None;
+        egui::Modal::new(egui::Id::unique("storyteller.set_aside")).frame(theme::modal_frame(&ctx.global_style())).show(ctx, |ui| {
+            ui.heading("Save without the set-aside text?");
+            ui.label(format!(
+                "This script has text set aside between /* and */. A .{kind} file won't keep it. To keep it, cancel, then use File > Save As… and choose Fountain."
+            ));
+            ui.add_space(theme::SPACE_2);
+            ui.horizontal(|ui| {
+                for (id, label) in [("cancel", "Cancel"), ("save", "Save Without It")] {
+                    let response = ui.button(label);
+                    self.automation.add(format!("set_aside.{id}"), "button", label, &response);
+                    if response.clicked() {
+                        answer = Some(id);
+                    }
+                }
+            });
+        });
+        // Cancel is the default: Return and Escape.
+        if ctx.input_mut(|i| [egui::Key::Enter, egui::Key::Escape].iter().any(|key| i.consume_key(egui::Modifiers::NONE, *key))) {
+            answer = Some("cancel");
+        }
+        if answer.is_none() {
+            return;
+        }
+        self.set_aside = None;
+        if answer == Some("save") {
+            self.set_aside_agreed = Some((path.clone(), self.session.script.set_aside().cloned().collect()));
+            if !self.save_to(&path) {
+                self.set_aside_agreed = None;
+            } else if let Some(action) = self.prompt.take() {
+                self.perform(ctx, action);
+            }
+        }
+        ctx.request_repaint();
+    }
+
     /// A file opened from the Finder while the app runs, after asking about unsaved changes.
     /// Waits while a question is already on screen.
     pub(super) fn open_from_finder(&mut self, ctx: &egui::Context) {
-        if self.prompt.is_some() || self.replace.is_some() || self.file_window.is_some() {
+        if self.prompt.is_some() || self.replace.is_some() || self.set_aside.is_some() || self.file_window.is_some() {
             return;
         }
         if let Some(path) = self.first_from_finder() {
@@ -313,7 +368,7 @@ impl StorytellerApp {
     /// unsaved script, throw it away, or leave it for later.
     pub(super) fn recovery_prompt(&mut self, ctx: &egui::Context) {
         let Some(copy) = self.recovered.clone() else { return };
-        if self.prompt.is_some() || self.replace.is_some() || self.file_window.is_some() {
+        if self.prompt.is_some() || self.replace.is_some() || self.set_aside.is_some() || self.file_window.is_some() {
             return;
         }
         let name = crate::recovery::name_of(&copy);

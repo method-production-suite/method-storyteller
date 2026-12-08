@@ -18,6 +18,8 @@ for its own version in Help > What's New, once after an update.
 - Locked pages keep their numbers in more cases when dialogue runs across pages.
 - On a Mac, an Open or Save window could make the app quit unexpectedly. It no longer does.
 - On a Mac, Undo, Cut, Copy, Paste and Select All work in the name box of a Save window.
+- Saving a script that has text set aside between `/*` and `*/` in a format that can't keep it
+  (any but Fountain) now asks first. Before, that text was left out without a word.
 - Choosing Don't Save and then not opening another script keeps the one you have, still unsaved.
 - On Linux, saving under a name typed without its ending asks before replacing a script.
 - A script with a very long paragraph or speech opens quickly.

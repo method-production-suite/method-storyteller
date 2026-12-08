@@ -1054,7 +1054,7 @@ impl StorytellerApp {
     }
 
     pub(super) fn unsaved_prompt(&mut self, ctx: &egui::Context) {
-        if self.prompt.is_none() || self.replace.is_some() || self.file_window.is_some() {
+        if self.prompt.is_none() || self.replace.is_some() || self.set_aside.is_some() || self.file_window.is_some() {
             return;
         }
         let mut answer = None;

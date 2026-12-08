@@ -1165,6 +1165,81 @@ fn dont_save_throws_nothing_away_until_the_script_is_gone() {
 }
 
 #[test]
+fn a_save_asks_before_dropping_set_aside_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let recovery = dir.path().join("Recovery");
+    let package = dir.path().join("Pilot.mstory");
+    let (mut harness, _file) = harness("INT. A - DAY\n\n/* Kept for later. */\n\nOne.\n");
+    let elements = harness.state().session.script.elements.len();
+    harness.state_mut().recovery_dir = Some(recovery.clone());
+
+    // Save As: Return, Escape and Cancel write nothing and change nothing.
+    for answer in ["return", "escape", "cancel"] {
+        let state = harness.state_mut();
+        state.session.dirty = true;
+        state.queued.push("file.save_as".into());
+        harness.run_steps(3);
+        harness.state_mut().test_file_window.take().unwrap().send(Some(package.clone())).unwrap();
+        harness.run_steps(3);
+        assert!(harness.state().set_aside.is_some(), "{answer}: asked");
+        match answer {
+            "return" => harness.key_press(egui::Key::Enter),
+            "escape" => harness.key_press(egui::Key::Escape),
+            _ => harness.get_by_label("Cancel").click(),
+        }
+        harness.run_steps(3);
+        let state = harness.state();
+        assert!(state.set_aside.is_none() && state.session.dirty && !package.exists(), "{answer}");
+        assert!(state.session.path.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e == "fountain")), "{answer}: still the Fountain script");
+        assert_eq!(state.session.script.elements.len(), elements, "{answer}: the key did not reach the script");
+    }
+    let copy = crate::recovery::waiting(&recovery);
+    assert!(std::fs::read_to_string(&copy[0]).unwrap().contains("/* Kept for later. */"), "and the recovery copy has it");
+
+    // A first save that replaces a file, on the way to New: each question waits for the next.
+    std::fs::write(&package, "another script").unwrap();
+    harness.state_mut().session.path = Some(dir.path().join("Pilot"));
+    harness.state_mut().queued.push("file.new".into());
+    harness.run_steps(4);
+    harness.get_by_label("Save").click();
+    harness.run_steps(4);
+    harness.get_by_label("Replace").click();
+    harness.run_steps(4);
+    assert!(harness.state().set_aside.is_some() && harness.state().prompt.is_some());
+    assert_eq!(std::fs::read_to_string(&package).unwrap(), "another script");
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(4);
+    assert!(harness.state().prompt.is_some() && harness.state().session.dirty, "back to the question about unsaved changes");
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(4);
+
+    // Save Without It saves, and the same save again does not ask; more set aside does.
+    harness.state_mut().session.path = Some(package.clone());
+    harness.state_mut().save(false);
+    harness.run_steps(3);
+    harness.get_by_label("Save Without It").click();
+    harness.run_steps(3);
+    assert!(!harness.state().session.dirty && storyteller_engine::files::open(&package).is_ok());
+    let state = harness.state_mut();
+    state.session.dirty = true;
+    assert!(state.save(false) && state.set_aside.is_none());
+    state.session.script.boneyard_end.push("/* More. */".into());
+    state.session.dirty = true;
+    assert!(!state.save(false) && state.set_aside.is_some() && state.session.dirty);
+    state.set_aside = None;
+
+    // On the way out: Save Without It carries on.
+    state.queued.push("file.new".into());
+    harness.run_steps(4);
+    harness.get_by_label("Save").click();
+    harness.run_steps(4);
+    harness.get_by_label("Save Without It").click();
+    harness.run_steps(4);
+    let state = harness.state();
+    assert!(state.prompt.is_none() && state.set_aside.is_none() && state.session.path.is_none(), "and the new script is open");
+}
+
+#[test]
 fn a_crash_under_a_file_window_leaves_a_recovery_copy() {
     let dir = tempfile::tempdir().unwrap();
     for (n, saved) in [false, true].into_iter().enumerate() {

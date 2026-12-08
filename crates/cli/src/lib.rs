@@ -87,6 +87,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             let session = open(&input)?;
             files::save(&session.script, &output, FileFormat::from_path(&output), &session.layout).map_err(|e| e.to_string())?;
             println!("wrote {}", output.display());
+            if let Some(warning) = files::set_aside_warning(&session.script, FileFormat::from_path(&output)) {
+                eprintln!("note: {warning}");
+            }
         }
         "pdf" => {
             let input = arg(args, 1, "input")?;

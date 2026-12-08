@@ -86,6 +86,8 @@ pub enum FileProblem {
     NotAScript,
     /// A PDF, which is a printed script and cannot be opened.
     Pdf,
+    /// Saving would drop the script's set-aside text (Fountain's boneyard); nothing was written.
+    SetAside,
     /// Anything else; the error's text says what.
     Other,
 }
@@ -208,11 +210,24 @@ pub fn encode(script: &Script, format: FileFormat, layout: &Layout) -> Result<Ve
     })
 }
 
+/// What a script file in `format` would lose of the text set aside in `script`: all of it, in
+/// every format but Fountain. `None` when there is none to lose.
+pub fn set_aside_warning(script: &Script, format: FileFormat) -> Option<String> {
+    if matches!(format, FileFormat::Fountain | FileFormat::Pdf) {
+        return None;
+    }
+    match script.set_aside().count() {
+        0 => None,
+        1 => Some("1 passage of set-aside text (/* … */) is left out (only Fountain keeps it)".to_string()),
+        n => Some(format!("{n} passages of set-aside text (/* … */) are left out (only Fountain keeps them)")),
+    }
+}
+
 /// What saving `script` as `format` would lose or show differently in other apps, in words a
 /// writer can act on. Empty when nothing is lost. Studied in docs/research/osf-vs-fountain.md.
 pub fn save_warnings(script: &Script, format: FileFormat) -> Vec<String> {
     use storyteller_core::ElementKind as K;
-    let mut warnings = Vec::new();
+    let mut warnings: Vec<String> = set_aside_warning(script, format).into_iter().collect();
     let plural = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
     match format {
         FileFormat::Fountain => {
