@@ -1410,10 +1410,11 @@ impl StorytellerApp {
         self.revisions_window(&ctx);
         self.scene_number_dialog(&ctx);
         self.help_windows(&ctx);
+        // Before anything that can ask it, so the key that led to the question never answers it.
+        self.set_aside_prompt(&ctx);
         self.take_file_answer(&ctx);
         self.unsaved_prompt(&ctx);
         self.replace_prompt(&ctx);
-        self.set_aside_prompt(&ctx);
         self.recovery_prompt(&ctx);
         for id in std::mem::take(&mut self.queued) {
             // The menu bar still answers while a file window is up; the script must not change.

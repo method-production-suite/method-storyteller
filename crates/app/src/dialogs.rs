@@ -801,8 +801,8 @@ impl StorytellerApp {
             ui.horizontal(|ui| {
                 let ok = ui.button("Create");
                 self.automation.add("dialog.new_tv.create", "button", "Create", &ok);
-                create |= ok.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let cancel = ui.button("Cancel");
+                create |= ok.clicked() || (!cancel.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 self.automation.add("dialog.new_tv.cancel", "button", "Cancel", &cancel);
                 close |= cancel.clicked();
             });

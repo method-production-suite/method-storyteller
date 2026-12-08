@@ -1239,6 +1239,114 @@ fn a_save_asks_before_dropping_set_aside_text() {
     assert!(state.prompt.is_none() && state.set_aside.is_none() && state.session.path.is_none(), "and the new script is open");
 }
 
+/// Tabs to the button with this label, then presses `key` on it.
+fn press_button(harness: &mut Harness<'static, StorytellerApp>, label: &str, key: egui::Key) {
+    for _ in 0..12 {
+        if harness.get_by_label(label).is_focused() {
+            break;
+        }
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+    }
+    assert!(harness.get_by_label(label).is_focused(), "Tab reaches {label}");
+    harness.key_press(key);
+    harness.run_steps(4);
+}
+
+/// A script with set-aside text to save at `path`, and "Save changes?" on screen.
+fn asked_to_save_set_aside(path: &std::path::Path) -> (Harness<'static, StorytellerApp>, tempfile::NamedTempFile) {
+    let (mut harness, file) = harness("INT. A - DAY\n\n/* Kept for later. */\n\nOne.\n");
+    harness.state_mut().session.dirty = true;
+    harness.state_mut().session.path = Some(path.to_path_buf());
+    harness.state_mut().queued.push("file.new".into());
+    harness.run_steps(4);
+    (harness, file)
+}
+
+#[test]
+fn the_key_that_presses_save_does_not_answer_the_set_aside_question() {
+    for key in [egui::Key::Enter, egui::Key::Space] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut harness, _file) = asked_to_save_set_aside(&dir.path().join("Pilot.mstory"));
+        press_button(&mut harness, "Save", key);
+        assert!(harness.state().set_aside.is_some(), "{key:?}");
+    }
+}
+
+#[test]
+fn the_key_that_presses_replace_does_not_answer_the_set_aside_question() {
+    for key in [egui::Key::Enter, egui::Key::Space] {
+        let dir = tempfile::tempdir().unwrap();
+        let there = dir.path().join("Pilot.mstory");
+        std::fs::write(&there, "another script").unwrap();
+        let (mut harness, _file) = asked_to_save_set_aside(&dir.path().join("Pilot"));
+        harness.get_by_label("Save").click();
+        harness.run_steps(4);
+        press_button(&mut harness, "Replace", key);
+        assert!(harness.state().set_aside.is_some(), "{key:?}");
+        assert_eq!(std::fs::read_to_string(&there).unwrap(), "another script");
+    }
+}
+
+#[test]
+fn keys_press_the_focused_button_of_the_set_aside_question() {
+    use egui::Key;
+    for (button, key, saves) in [
+        ("Save Without It", Key::Enter, true),
+        ("Save Without It", Key::Space, true),
+        ("Save Without It", Key::Escape, false),
+        ("Cancel", Key::Enter, false),
+        ("Cancel", Key::Space, false),
+        ("Cancel", Key::Escape, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("Pilot.mstory");
+        let (mut harness, _file) = asked_to_save_set_aside(&package);
+        harness.get_by_label("Save").click();
+        harness.run_steps(4);
+        assert!(harness.get_by_label("Cancel").is_focused(), "Cancel is the default");
+        press_button(&mut harness, button, key);
+        let state = harness.state();
+        assert!(state.set_aside.is_none(), "{key:?} on {button}");
+        assert_eq!((package.exists(), state.prompt.is_none(), state.session.path.is_none()), (saves, saves, saves), "{key:?} on {button}");
+    }
+}
+
+#[test]
+fn a_key_held_down_does_not_answer_the_set_aside_question() {
+    for key in [egui::Key::Enter, egui::Key::Space] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut harness, _file) = asked_to_save_set_aside(&dir.path().join("Pilot.mstory"));
+        while !harness.get_by_label("Save").is_focused() {
+            harness.key_press(egui::Key::Tab);
+            harness.run_steps(2);
+        }
+        for _ in 0..6 {
+            harness.input_mut().events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.run_steps(2);
+        }
+        assert!(harness.state().set_aside.is_some(), "{key:?} held down");
+    }
+}
+
+#[test]
+fn return_on_cancel_makes_no_new_tv_script() {
+    let (mut harness, _file) = harness(SCRIPT);
+    harness.state_mut().queued.push("file.new_tv".into());
+    harness.run_steps(4);
+    harness.get_by_label("Cancel").focus();
+    harness.run_steps(2);
+    press_button(&mut harness, "Cancel", egui::Key::Enter);
+    let state = harness.state();
+    assert!(state.new_tv.is_none() && state.session.path.is_some(), "the script is still open");
+}
+
 #[test]
 fn a_crash_under_a_file_window_leaves_a_recovery_copy() {
     let dir = tempfile::tempdir().unwrap();

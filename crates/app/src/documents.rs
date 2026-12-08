@@ -223,6 +223,8 @@ impl StorytellerApp {
     /// about unsaved changes that led here waits behind this one.
     pub(super) fn set_aside_prompt(&mut self, ctx: &egui::Context) {
         let Some(path) = self.set_aside.clone() else { return };
+        // Nor does that key, held down.
+        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::Enter | egui::Key::Space, repeat: true, .. })));
         let kind = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let mut answer = None;
         egui::Modal::new(egui::Id::unique("storyteller.set_aside")).frame(theme::modal_frame(&ctx.global_style())).show(ctx, |ui| {
@@ -232,17 +234,24 @@ impl StorytellerApp {
             ));
             ui.add_space(theme::SPACE_2);
             ui.horizontal(|ui| {
-                for (id, label) in [("cancel", "Cancel"), ("save", "Save Without It")] {
+                let buttons = [("cancel", "Cancel"), ("save", "Save Without It")].map(|(id, label)| {
                     let response = ui.button(label);
                     self.automation.add(format!("set_aside.{id}"), "button", label, &response);
                     if response.clicked() {
                         answer = Some(id);
                     }
+                    response
+                });
+                // Cancel is the default: it has the focus unless the other button does.
+                if let [cancel, save] = &buttons
+                    && !cancel.has_focus()
+                    && !save.has_focus()
+                {
+                    cancel.request_focus();
                 }
             });
         });
-        // Cancel is the default: Return and Escape.
-        if ctx.input_mut(|i| [egui::Key::Enter, egui::Key::Escape].iter().any(|key| i.consume_key(egui::Modifiers::NONE, *key))) {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             answer = Some("cancel");
         }
         if answer.is_none() {
