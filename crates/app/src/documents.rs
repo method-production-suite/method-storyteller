@@ -344,9 +344,7 @@ impl StorytellerApp {
         }
         self.last_autosave = Instant::now();
         let Some(dir) = self.recovery_dir.clone() else { return };
-        if let Ok(bytes) = files::encode(&self.session.script, FileFormat::Fountain, &self.session.layout) {
-            let _ = crate::recovery::write(&dir, &self.recovery_name, &bytes);
-        }
+        let _ = crate::recovery::write(&dir, &self.recovery_name, &self.session.script, &self.session.layout);
     }
 
     /// Looks for a recovery copy to offer; whether there is one.
@@ -399,8 +397,10 @@ impl StorytellerApp {
         match answer {
             Some("open") => {
                 self.recovered = None;
-                match files::open(&copy) {
-                    Ok((script, _)) => {
+                let copy = crate::recovery::set_apart(copy);
+                let name = crate::recovery::name_of(&copy);
+                match crate::recovery::open(&copy) {
+                    Ok(script) => {
                         self.session = Session::new(script);
                         self.session.dirty = true;
                         self.after_open();
@@ -414,7 +414,10 @@ impl StorytellerApp {
             }
             Some("discard") => {
                 self.recovered = None;
-                let _ = std::fs::remove_file(&copy);
+                let copy = crate::recovery::set_apart(copy);
+                if let Some(dir) = copy.parent() {
+                    crate::recovery::forget(dir, &crate::recovery::name_of(&copy));
+                }
             }
             Some(_) => self.recovered = None,
             None => {}

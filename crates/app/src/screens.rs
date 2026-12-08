@@ -244,7 +244,8 @@ fn gallery() {
                 }
                 "recovery" => {
                     if let Some(dir) = &recovery_dir {
-                        let _ = crate::recovery::write(dir.path(), "Field Station", b"INT. LOST - NIGHT\n\nThe unsaved line.\n");
+                        let session = &harness.state().session;
+                        let _ = crate::recovery::write(dir.path(), "Field Station", &session.script, &session.layout);
                         harness.state_mut().recovery_dir = Some(dir.path().to_path_buf());
                         harness.state_mut().find_recovery();
                     }
