@@ -11,7 +11,7 @@ use egui::{Color32, Event, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 use serde_json::{Map, Value, json};
 use storyteller_core::ElementKind;
 use storyteller_engine::control::{ControlRequest, UiHost, handle_line};
-use storyteller_engine::files::{self, FileFormat};
+use storyteller_engine::files::FileFormat;
 use storyteller_engine::flow::SHORTCUT_KINDS;
 use storyteller_engine::{APP_NAME, Caret, Registry, Session};
 

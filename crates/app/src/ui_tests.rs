@@ -1256,7 +1256,7 @@ fn a_recovery_copy_is_offered_and_opens_as_unsaved_work() {
     let (mut harness, _file) = harness(SCRIPT);
     let dir = tempfile::tempdir().unwrap();
     let names = |dir: &std::path::Path| crate::recovery::waiting(dir).iter().map(|p| crate::recovery::name_of(p)).collect::<Vec<_>>();
-    crate::recovery::write(dir.path(), "Pilot", b"INT. LOST - NIGHT\n\nThe unsaved line.\n").unwrap();
+    std::fs::write(dir.path().join("Pilot.recovery.fountain"), b"INT. LOST - NIGHT\n\nThe unsaved line.\n").unwrap();
     harness.state_mut().recovery_dir = Some(dir.path().to_path_buf());
     assert!(harness.state_mut().find_recovery());
     harness.run_steps(2);
@@ -1270,7 +1270,7 @@ fn a_recovery_copy_is_offered_and_opens_as_unsaved_work() {
     assert_eq!(state.recovery_name, "Pilot", "and this script's copies go on under its name");
 
     // Don't Save throws the recovered work's copy away, and nothing else.
-    crate::recovery::write(dir.path(), "Untitled", b"INT. WAITING - DAY\n").unwrap();
+    std::fs::write(dir.path().join("Untitled.recovery.fountain"), b"INT. WAITING - DAY\n").unwrap();
     harness.state_mut().queued.push("file.new".into());
     harness.run_steps(4);
     harness.get_by_label("Don't Save").click();
@@ -1295,6 +1295,72 @@ fn a_recovery_copy_is_offered_and_opens_as_unsaved_work() {
     harness.get_by_label("Throw It Away").click();
     harness.run_steps(2);
     assert!(crate::recovery::waiting(dir.path()).is_empty());
+}
+
+#[test]
+fn a_recovered_script_keeps_its_tags_revisions_and_locked_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    let set = |harness: &mut Harness<'static, StorytellerApp>, id: &str, params: serde_json::Value| {
+        harness.state_mut().try_run(id, params.as_object().cloned().unwrap_or_default()).unwrap_or_else(|e| panic!("{id}: {e}"));
+    };
+    let kept = |state: &StorytellerApp| {
+        let script = &state.session.script;
+        (serde_json::to_value(&script.elements).unwrap(), serde_json::to_value((&script.revisions, &script.breakdown)).unwrap())
+    };
+    let before = {
+        let (mut harness, _file) = harness(SCRIPT);
+        harness.state_mut().recovery_dir = Some(dir.path().to_path_buf());
+        harness.state_mut().recovery_name = "Pilot".into();
+        set(&mut harness, "tag.add", serde_json::json!({ "index": 1, "start": 0, "end": 3, "category": "Hand props", "name": "Lantern" }));
+        set(&mut harness, "pages.lock", serde_json::json!({}));
+        set(&mut harness, "revisions.add", serde_json::json!({}));
+        set(&mut harness, "revisions.mode", serde_json::json!({ "on": true }));
+        set(&mut harness, "element.set_text", serde_json::json!({ "index": 5, "text": "Three, revised." }));
+        let state = harness.state_mut();
+        let script = &state.session.script;
+        assert!(script.pages_locked() && !script.revisions.sets.is_empty());
+        assert!(script.elements.iter().any(|e| !e.tags.is_empty()) && script.elements.iter().any(|e| !e.revised.is_empty()));
+        state.keep_recovery_copy();
+        kept(state)
+    };
+    let (mut harness, _file) = harness("INT. ANOTHER - DAY\n");
+    harness.state_mut().recovery_dir = Some(dir.path().to_path_buf());
+    assert!(harness.state_mut().find_recovery());
+    harness.run_steps(2);
+    harness.get_by_label("Open the Copy").click();
+    harness.run_steps(3);
+    let state = harness.state_mut();
+    assert_eq!(kept(state), before);
+    assert!(state.session.dirty && state.session.path.is_none() && state.recovery_name == "Pilot");
+    // Saved, it keeps them still, and the copy goes.
+    let saved = dir.path().join("Saved.mstory");
+    state.session.path = Some(saved.clone());
+    assert!(state.save(false));
+    assert!(crate::recovery::waiting(dir.path()).is_empty());
+    let (script, _) = storyteller_engine::files::open(&saved).unwrap();
+    assert_eq!(serde_json::to_value(&script.elements).unwrap(), before.0);
+}
+
+#[test]
+fn opening_one_of_two_copies_with_one_name_keeps_the_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut harness, _file) = harness(SCRIPT);
+    {
+        let state = harness.state_mut();
+        crate::recovery::write(dir.path(), "Pilot", &state.session.script, &state.session.layout).unwrap();
+        std::fs::write(dir.path().join("Pilot.recovery.fountain"), "INT. OLD - DAY\n").unwrap();
+        state.recovery_dir = Some(dir.path().to_path_buf());
+        // Pilot itself is open, so its copies wait under the next name.
+        state.recovery_name = "Pilot 2".into();
+        state.recovered = Some(dir.path().join("Pilot.recovery.mstory"));
+    }
+    harness.run_steps(2);
+    harness.get_by_label("Open the Copy").click();
+    harness.run_steps(3);
+    harness.state_mut().keep_recovery_copy();
+    let headings: Vec<String> =
+        crate::recovery::waiting(dir.path()).iter().map(|copy| crate::recovery::open(copy).unwrap().elements[0].text.clone()).collect();
+    assert!(headings.len() == 2 && headings.iter().any(|h| h == "INT. OLD - DAY"), "{headings:?}");
 }
 
 #[test]
