@@ -26,7 +26,7 @@ prerelease is drafted as a GitHub prerelease.
 
 ## Crate ages and pinned revisions
 
-A release and a rehearsal build only crates at least 14 days old, apart from the security fixes
+A release and a rehearsal build only crates at least 48 hours old, apart from the security fixes
 and owner's overrides in `scripts/crate-age-exceptions.txt`. The check,
 `scripts/check-crate-ages.py`, is the suite's shared one: change it in method-libs, never here.
 
