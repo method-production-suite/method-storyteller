@@ -9,8 +9,8 @@ use std::process::Command;
 
 use crate::root;
 
-const APP_NAME: &str = "Method Storyteller";
-const APP_BIN: &str = "method-storyteller-app";
+pub const APP_NAME: &str = "Method Storyteller";
+pub const APP_BIN: &str = "method-storyteller-app";
 const APP_PACKAGE: &str = "method-storyteller";
 /// The Linux package, desktop file and icon name.
 const LINUX_NAME: &str = "method-storyteller";
@@ -111,8 +111,7 @@ fn build_app(options: &Options) -> Result<PathBuf, String> {
         let slices: Vec<PathBuf> = MAC_SLICES.iter().map(|t| target_dir().join(t).join("release").join(APP_BIN)).collect();
         let out_dir = target_dir().join(UNIVERSAL).join("release");
         let binary = out_dir.join(APP_BIN);
-        // With --no-build, a binary joined earlier (the release workflow joins it before any
-        // secret) is used as it is.
+        // With --no-build, a binary joined earlier is used as it is.
         if !options.no_build || !binary.is_file() {
             for slice in &slices {
                 if !slice.is_file() {
@@ -194,7 +193,7 @@ fn packaging(relative: &str) -> PathBuf {
 }
 
 /// The file types the macOS bundle declares, each with its document icon.
-const DOCUMENT_KINDS: [&str; 4] = ["osf", "fountain", "fdx", "mstory"];
+pub const DOCUMENT_KINDS: [&str; 4] = ["osf", "fountain", "fdx", "mstory"];
 /// The open formats among them, which the app edits but does not own.
 #[cfg(test)]
 const OPEN_KINDS: usize = 3;

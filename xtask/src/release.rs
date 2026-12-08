@@ -1,50 +1,29 @@
 //! The release workflow's own logic, here rather than as shell inside the YAML, so it runs and
 //! is tested on any machine (the tech-debt audit, 2026-11-17):
 //!
-//! - `cargo xtask release-check`: what the run builds. A rehearsal (run by hand on main with no
-//!   tag) builds main's latest commit; a tag must be `vX.Y.Z` or `vX.Y.Z-pre`, match the version
-//!   in Cargo.toml and point at a commit on main. Either way the version's notes must be
-//!   written. Prints `tag=`, `ref=` (the commit, which every later job checks out), `version=` and
-//!   `rehearsal=` lines for `$GITHUB_OUTPUT`.
-//! - `cargo xtask release-files`: every installer is in the folder under its version-free name;
-//!   the update manifest is written when the updater archive came; `SHA256SUMS` lists every
-//!   file, in `sha256sum`'s format; and the manifest offers the one universal archive to both
-//!   kinds of Mac.
+//! - `cargo xtask release-check`: whether the run may go ahead. Run by hand on main, it is a
+//!   rehearsal of main's latest commit; a tag must be `vX.Y.Z` or `vX.Y.Z-pre`, match the version
+//!   in Cargo.toml and point at the run's commit, on main. Either way the version's notes must be
+//!   written.
+//! - `cargo xtask release-verify`: a finished release does what it should. Its checksums and
+//!   signatures check against the app's public key; the app's own updater accepts the update and
+//!   installs it over the app from the disk image, which must be by the same team; Gatekeeper
+//!   accepts both; and both slices of the app start. On a Mac. `--rehearsal-key <base64>` checks a
+//!   local rehearsal instead: another public key, and nothing asked of Apple.
 //!
-//! Neither meets a secret: the check and assemble jobs have none.
+//! Neither meets a secret, and no job takes anything from them but a pass or a fail.
 
 use std::path::Path;
 use std::process::Command;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use method_update::{Installer, Release, TargetSet, verify};
 use sha2::{Digest, Sha256};
 
-use crate::updater;
-
-/// The installers every release offers, under the names the website links to.
-pub const INSTALLERS: [&str; 4] = [
-    "Method-Storyteller-macOS.dmg",
-    "Method-Storyteller-windows-x64-setup.exe",
-    "Method-Storyteller-linux-amd64.deb",
-    "Method-Storyteller-linux-x86_64.AppImage",
-];
+use crate::package::{APP_BIN, APP_NAME, DMG};
 
 const REPO: &str = "method-production-suite/method-storyteller";
-
-/// What a run builds, as the later jobs read it.
-#[derive(Debug, PartialEq, Eq)]
-struct Plan {
-    tag: String,
-    /// The commit's full hash: never a name, which could mean a branch as well as a tag.
-    git_ref: String,
-    version: String,
-    rehearsal: bool,
-}
-
-impl Plan {
-    fn outputs(&self) -> String {
-        format!("tag={}\nref={}\nversion={}\nrehearsal={}\n", self.tag, self.git_ref, self.version, self.rehearsal)
-    }
-}
 
 /// `vX.Y.Z` or `vX.Y.Z-pre`, where the pre-release part is letters, digits and dots.
 fn is_version_tag(tag: &str) -> bool {
@@ -106,56 +85,52 @@ fn flags(rest: &[String]) -> Result<Vec<(String, String)>, String> {
     Ok(values)
 }
 
-/// `cargo xtask release-check --event E --input-tag T --ref R --ref-name N --sha S`.
+/// `cargo xtask release-check --ref R --sha S`.
 pub fn check_command(root: &Path, rest: &[String]) -> Result<(), String> {
     let values = flags(rest)?;
-    let plan = plan(root, arg(&values, "event"), arg(&values, "input-tag"), arg(&values, "ref"), arg(&values, "ref-name"), arg(&values, "sha"))?;
-    if plan.rehearsal {
-        eprintln!("Rehearsing v{} on main ({}).", plan.version, plan.git_ref);
-    }
-    print!("{}", plan.outputs());
+    println!("{}", check(root, arg(&values, "ref"), arg(&values, "sha"))?);
     Ok(())
 }
 
-fn plan(root: &Path, event: &str, input_tag: &str, git_ref: &str, ref_name: &str, sha: &str) -> Result<Plan, String> {
-    // A rehearsal: run by hand on main with no tag. It builds, signs and checks main's latest
-    // commit exactly as a release would, with its notes, and drafts nothing.
-    if event == "workflow_dispatch" && input_tag.is_empty() {
-        if git_ref != "refs/heads/main" {
-            return Err("a rehearsal runs on main.".into());
-        }
-        let version = version_at(root)?;
+fn check(root: &Path, git_ref: &str, sha: &str) -> Result<String, String> {
+    let version = version_at(root)?;
+    // A rehearsal: run by hand on main. It builds, signs and checks main's latest commit exactly
+    // as a release would, with its notes, and drafts nothing.
+    if git_ref == "refs/heads/main" {
         check_notes(root, &version)?;
-        return Ok(Plan { tag: String::new(), git_ref: sha.to_string(), version, rehearsal: true });
+        return Ok(format!("Rehearsing v{version} on main ({sha})."));
     }
-    let tag = if input_tag.is_empty() { ref_name } else { input_tag };
+    let Some(tag) = git_ref.strip_prefix("refs/tags/") else {
+        return Err(format!("{git_ref} is neither main nor a tag."));
+    };
     if !is_version_tag(tag) {
         return Err(format!("{tag} is not a version tag (vX.Y.Z or vX.Y.Z-pre)."));
     }
-    // The tag's commit, from here on: every job builds this one. Names are given in full, so
-    // each means one thing.
+    // Every job builds the run's commit, so the tag must still be at it. Names are given in
+    // full, so each means one thing.
     let commit = git(root, &["rev-parse", "--verify", &format!("refs/tags/{tag}^{{commit}}")]).map_err(|_| format!("there is no tag {tag}."))?;
+    if commit != sha || git(root, &["rev-parse", "HEAD"])? != sha {
+        return Err(format!("{tag} points at {commit}, not {sha}, the commit being built."));
+    }
     // A tag on a side branch must not build a release.
     if git(root, &["merge-base", "--is-ancestor", &commit, "refs/remotes/origin/main"]).is_err() {
         return Err(format!("{tag} points at a commit that is not on main."));
     }
-    git(root, &["checkout", "--quiet", "--detach", &commit])?;
-    let version = version_at(root)?;
     if tag != format!("v{version}") {
         return Err(format!("the tag {tag} is not v{version}, the version in Cargo.toml."));
     }
     check_notes(root, &version)?;
-    Ok(Plan { tag: tag.to_string(), git_ref: commit, version, rehearsal: false })
+    Ok(format!("Building {tag} ({sha})."))
 }
 
-/// `SHA256SUMS` for every file in `dir` but itself, in `sha256sum`'s format and name order.
+/// `SHA256SUMS` for every file in `dir` but itself and its signature, in `sha256sum`'s format and name order.
 fn checksums(dir: &Path) -> Result<String, String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|name| name != "SHA256SUMS")
+        .filter(|name| name != "SHA256SUMS" && name != "SHA256SUMS.minisig")
         .collect();
     names.sort();
     let mut out = String::new();
@@ -168,73 +143,128 @@ fn checksums(dir: &Path) -> Result<String, String> {
     Ok(out)
 }
 
-/// The manifest offers the one universal archive, and only it, to both kinds of Mac.
-fn manifest_problem(manifest: &str, version: &str) -> Option<String> {
-    let value: serde_json::Value = match serde_json::from_str(manifest) {
-        Ok(value) => value,
-        Err(error) => return Some(format!("latest.json does not parse: {error}")),
-    };
-    let Some(platforms) = value.get("platforms").and_then(serde_json::Value::as_object) else {
-        return Some("latest.json has no platforms".into());
-    };
-    let mut keys: Vec<&str> = platforms.keys().map(String::as_str).collect();
-    keys.sort_unstable();
-    if keys != ["darwin-aarch64", "darwin-x86_64"] {
-        return Some(format!("latest.json offers {keys:?}, not darwin-aarch64 and darwin-x86_64"));
-    }
-    let want = format!("https://github.com/{REPO}/releases/download/v{version}/{}", updater::archive_name(version));
-    let wrong: Vec<&str> = platforms.values().filter_map(|p| p.get("url").and_then(serde_json::Value::as_str)).filter(|u| *u != want).collect();
-    let missing = platforms.values().any(|p| p.get("url").and_then(serde_json::Value::as_str).is_none());
-    if missing || !wrong.is_empty() {
-        return Some(format!("latest.json points at {wrong:?}, not {want}"));
-    }
-    None
+pub fn archive_name(version: &str) -> String {
+    format!("Method-Storyteller_{version}_universal.app.tar.gz")
 }
 
-/// `cargo xtask release-files --dir D --version V`.
-pub fn files_command(root: &Path, rest: &[String]) -> Result<(), String> {
-    let values = flags(rest)?;
-    let (dir, version) = (Path::new(arg(&values, "dir")), arg(&values, "version"));
-    if version.is_empty() || arg(&values, "dir").is_empty() {
-        return Err("usage: cargo xtask release-files --dir <folder> --version <version>".into());
+/// The `PUBKEY` constant in crates/app/src/updates.rs.
+fn app_public_key(root: &Path) -> Result<String, String> {
+    let source = std::fs::read_to_string(root.join("crates/app/src/updates.rs")).map_err(|e| e.to_string())?;
+    let line = source.lines().find(|l| l.trim_start().starts_with("const PUBKEY: &str = \"")).ok_or("no PUBKEY in updates.rs")?;
+    let key = line.split('"').nth(1).unwrap_or_default();
+    if key.is_empty() {
+        return Err("PUBKEY in updates.rs is empty: the app would refuse any update".into());
     }
-    for name in INSTALLERS {
-        if std::fs::metadata(dir.join(name)).map_or(true, |m| m.len() == 0) {
-            return Err(format!("{} is missing.", dir.join(name).display()));
-        }
-    }
-    // The update manifest, when the Mac build brought the signed updater archive. It is checked
-    // against the app's own public key before it is written.
-    let archive = dir.join(updater::archive_name(version));
-    let signature = dir.join(format!("{}.sig", updater::archive_name(version)));
-    let manifest = dir.join("latest.json");
-    if [&archive, &signature].iter().all(|p| std::fs::metadata(p).is_ok_and(|m| m.len() > 0)) {
-        let args = ["--dir", &dir.display().to_string(), "--version", version, "--out", &manifest.display().to_string()].map(str::to_string);
-        updater::manifest_command(root, &args)?;
-    } else {
-        println!(
-            "::notice::No updater archive in this release (no update key, or not notarized): no latest.json, so installed apps won't see it (docs/RELEASING.md)."
-        );
-    }
-    // One SHA256SUMS, under exactly that name, listing every file the release offers, latest.json
-    // and the updater archive included (SUITE-STANDARDS.md, releases). Written last, so it covers
-    // everything else.
-    let sums = checksums(dir)?;
-    std::fs::write(dir.join("SHA256SUMS"), &sums).map_err(|e| format!("SHA256SUMS: {e}"))?;
-    print!("{sums}");
+    Ok(key.to_string())
+}
+
+/// The release's files as installed apps and Method Launcher check them, on any machine.
+/// Returns the update archive, which can now be believed.
+fn check_files(dir: &Path, version: &str, pubkey: &str) -> Result<Vec<u8>, String> {
+    let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
+    let text = |name: &str| read(name).and_then(|b| String::from_utf8(b).map_err(|e| format!("{name}: {e}")));
+
+    let sums = text("SHA256SUMS")?;
     if checksums(dir)? != sums {
-        return Err("SHA256SUMS does not match the files read back.".into());
+        return Err("SHA256SUMS does not match the files.".into());
     }
-    if let Ok(text) = std::fs::read_to_string(&manifest)
-        && let Some(problem) = manifest_problem(&text, version)
-    {
-        return Err(problem);
+    let signature = STANDARD.encode(read("SHA256SUMS.minisig")?);
+    verify::verify_signature(sums.as_bytes(), &signature, pubkey, version, true).map_err(|e| format!("SHA256SUMS.minisig: {e}"))?;
+
+    let release = Release::parse(&text("latest.json")?).map_err(|e| format!("latest.json: {e}"))?;
+    if release.version.to_string() != version {
+        return Err(format!("latest.json announces {}, not {version}", release.version));
+    }
+    let archive = read(&archive_name(version))?;
+    let want = format!("https://github.com/{REPO}/releases/download/v{version}/{}", archive_name(version));
+    // Each kind of Mac is offered the one universal archive.
+    for arch in ["aarch64", "x86_64"] {
+        let offered = TargetSet::new("darwin", arch, Some(Installer::App)).pick(&release)?.clone();
+        if offered.url != want {
+            return Err(format!("latest.json points at {}, not {want}", offered.url));
+        }
+        verify::verify_signature(&archive, &offered.signature, pubkey, version, true).map_err(|e| format!("the update, for {arch}: {e}"))?;
+    }
+    Ok(archive)
+}
+
+/// What a command printed, or an error if it failed.
+fn tool(program: &str, args: &[&str]) -> Result<String, String> {
+    println!("$ {program} {}", args.join(" "));
+    let out = Command::new(program).args(args).output().map_err(|e| format!("{program}: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("{program} {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// `cargo xtask release-verify --dir D [--rehearsal-key K]`.
+pub fn verify_command(root: &Path, rest: &[String]) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("release-verify runs on macOS only".into());
+    }
+    let values = flags(rest)?;
+    let dir = arg(&values, "dir");
+    if dir.is_empty() {
+        return Err("usage: cargo xtask release-verify --dir <folder> [--rehearsal-key <base64>]".into());
+    }
+    let rehearsal_key = arg(&values, "rehearsal-key");
+    let apple = rehearsal_key.is_empty();
+    let pubkey = if apple { app_public_key(root)? } else { rehearsal_key.to_string() };
+    let work = std::env::temp_dir().join(format!("storyteller-release-verify-{}", std::process::id()));
+    std::fs::create_dir(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+    let result = verify_release(Path::new(dir), &version_at(root)?, &pubkey, apple, &work);
+    let _ = std::fs::remove_dir_all(&work);
+    result.map(|()| println!("release-verify: ok"))
+}
+
+fn verify_release(dir: &Path, version: &str, pubkey: &str, apple: bool, work: &Path) -> Result<(), String> {
+    let archive = check_files(dir, version, pubkey)?;
+    let shown = |p: &Path| p.display().to_string();
+
+    // The app in the disk image, copied out as a person would.
+    let (dmg, mount, app) = (shown(&dir.join(DMG)), work.join("image"), work.join(format!("{APP_NAME}.app")));
+    std::fs::create_dir(&mount).map_err(|e| e.to_string())?;
+    let mount = shown(&mount);
+    tool("codesign", &["--verify", "--strict", &dmg])?;
+    if apple {
+        tool("xcrun", &["stapler", "validate", &dmg])?;
+        tool("spctl", &["--assess", "--type", "open", "--context", "context:primary-signature", &dmg])?;
+    }
+    tool("hdiutil", &["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", &mount, &dmg])?;
+    let copied = tool("ditto", &[&format!("{mount}/{APP_NAME}.app"), &shown(&app)]);
+    tool("hdiutil", &["detach", "-quiet", &mount])?;
+    copied?;
+    check_app(&app, version, apple)?;
+
+    // The app's own updater installs the update over it. On a release that includes the check
+    // that the new app is signed by the installed one's team.
+    let names = method_update::BundleNames::new(format!("{APP_NAME}.app"));
+    let no_admin = |_: &Path, _: &Path| Err(method_update::InstallError::NeedsAdmin("an administrator was asked for".into()));
+    let installed = method_update::install::install_app(&archive, &app, &names, &no_admin).map_err(|e| format!("installing the update: {e}"))?;
+    check_app(&installed.bundle, version, apple)
+}
+
+/// The app at `app` is whole, Gatekeeper accepts it, and both of its slices start.
+fn check_app(app: &Path, version: &str, apple: bool) -> Result<(), String> {
+    let path = app.display().to_string();
+    tool("codesign", &["--verify", "--deep", "--strict", &path])?;
+    if apple {
+        tool("xcrun", &["stapler", "validate", &path])?;
+        tool("spctl", &["--assess", "--type", "execute", &path])?;
+    }
+    let exe = app.join("Contents/MacOS").join(APP_BIN).display().to_string();
+    for slice in ["-arm64", "-x86_64"] {
+        let said = tool("arch", &[slice, &exe, "--version"])?;
+        if !said.split_whitespace().any(|word| word == version) {
+            return Err(format!("the app's {slice} slice says it is {said:?}, not {version}"));
+        }
     }
     Ok(())
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 mod tests {
     use super::*;
 
@@ -255,12 +285,6 @@ mod tests {
         assert!(notes_problem(path, Some("  \n")).unwrap().contains("is empty"));
         assert!(notes_problem(path, Some("# Method Storyteller {{version}}")).unwrap().contains("{{placeholders}}"));
         assert_eq!(notes_problem(path, Some("# Method Storyteller 0.7.0\n")), None);
-    }
-
-    #[test]
-    fn outputs_read_as_github_outputs() {
-        let plan = Plan { tag: "v0.7.0".into(), git_ref: "1a2b3c".into(), version: "0.7.0".into(), rehearsal: false };
-        assert_eq!(plan.outputs(), "tag=v0.7.0\nref=1a2b3c\nversion=0.7.0\nrehearsal=false\n");
     }
 
     /// A repository with a commit on main for each version, tagged, and origin/main at the last
@@ -294,18 +318,22 @@ mod tests {
         dir
     }
 
+    /// The check, as a run on `tag` makes it: the tag's commit checked out.
+    fn on_tag(dir: &Path, tag: &str) -> Result<String, String> {
+        let git_ref = format!("refs/tags/{tag}");
+        git(dir, &["checkout", "--quiet", "--detach", &git_ref]).unwrap();
+        check(dir, &git_ref, &git(dir, &["rev-parse", "HEAD"]).unwrap())
+    }
+
     #[test]
     fn a_tag_builds_only_its_own_version_from_main_with_notes() {
         let dir = repository("tags");
-        let push = |tag: &str| plan(&dir, "push", "", &format!("refs/tags/{tag}"), tag, "abc");
-        let commit = git(&dir, &["rev-parse", "refs/tags/v0.6.0^{commit}"]).unwrap();
-        assert_eq!(push("v0.6.0").unwrap(), Plan { tag: "v0.6.0".into(), git_ref: commit, version: "0.6.0".into(), rehearsal: false });
-        assert!(push("v0.5.0").unwrap_err().contains("there is no tag v0.5.0"));
-        assert!(push("v0.6.5").unwrap_err().contains("is not v0.6.0"));
-        assert!(push("v0.7.0").unwrap_err().contains("0.7.0.md is missing"));
-        assert!(push("v9.9.9").unwrap_err().contains("not on main"));
-        // Run by hand with a tag: the same checks on that tag.
-        assert!(plan(&dir, "workflow_dispatch", "v0.6.0", "refs/heads/main", "main", "abc").unwrap().tag == "v0.6.0");
+        assert!(on_tag(&dir, "v0.6.0").unwrap().starts_with("Building v0.6.0"));
+        assert!(on_tag(&dir, "v0.6.5").unwrap_err().contains("is not v0.6.0"));
+        assert!(on_tag(&dir, "v0.7.0").unwrap_err().contains("0.7.0.md is missing"));
+        assert!(on_tag(&dir, "v9.9.9").unwrap_err().contains("not on main"));
+        assert!(check(&dir, "refs/tags/v0.5.0", "abc").unwrap_err().contains("there is no tag v0.5.0"));
+        assert!(check(&dir, "refs/tags/latest", "abc").unwrap_err().contains("not a version tag"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -317,30 +345,28 @@ mod tests {
         // A branch named like the tag, at another commit; and an annotated tag.
         run(&["update-ref", "refs/heads/v0.6.0", &side]);
         run(&["-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-f", "-a", "-m", "0.6.0", "v0.6.0", &tagged]);
-        for (event, input, name) in [("push", "", "v0.6.0"), ("workflow_dispatch", "v0.6.0", "main")] {
-            let plan = plan(&dir, event, input, "refs/heads/main", name, "abc").unwrap();
-            assert_eq!(plan.git_ref, tagged);
-            assert_eq!(run(&["rev-parse", "HEAD"]), tagged, "the checks after this one read it too");
-        }
+        on_tag(&dir, "v0.6.0").unwrap();
+        assert_eq!(run(&["rev-parse", "HEAD"]), tagged);
+        // The tag moved after the run began, or another commit is checked out.
+        assert!(check(&dir, "refs/tags/v0.6.0", &side).unwrap_err().contains("not"));
+        run(&["checkout", "--quiet", "--detach", &side]);
+        assert!(check(&dir, "refs/tags/v0.6.0", &tagged).unwrap_err().contains("the commit being built"));
         // A branch alone is not a tag, and a tag called origin/main is not main.
         run(&["update-ref", "refs/heads/v0.5.0", &tagged]);
-        assert!(plan(&dir, "push", "", "refs/tags/v0.5.0", "v0.5.0", "abc").unwrap_err().contains("no tag"));
+        assert!(check(&dir, "refs/tags/v0.5.0", &tagged).unwrap_err().contains("no tag"));
         run(&["update-ref", "refs/tags/origin/main", &side]);
-        assert!(plan(&dir, "push", "", "refs/tags/v9.9.9", "v9.9.9", "abc").unwrap_err().contains("not on main"));
+        assert!(on_tag(&dir, "v9.9.9").unwrap_err().contains("not on main"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_rehearsal_runs_on_main_with_notes() {
         let dir = repository("rehearsal");
-        assert!(plan(&dir, "workflow_dispatch", "", "refs/heads/side", "side", "abc").unwrap_err().contains("runs on main"));
+        assert!(check(&dir, "refs/heads/side", "abc").unwrap_err().contains("neither main nor a tag"));
         // main's latest commit is 0.7.0, which has no notes yet.
-        assert!(plan(&dir, "workflow_dispatch", "", "refs/heads/main", "main", "abc").unwrap_err().contains("0.7.0.md is missing"));
+        assert!(check(&dir, "refs/heads/main", "abc").unwrap_err().contains("0.7.0.md is missing"));
         std::fs::write(dir.join("docs/releases/0.7.0.md"), "# Method Storyteller 0.7.0\n").unwrap();
-        assert_eq!(
-            plan(&dir, "workflow_dispatch", "", "refs/heads/main", "main", "abc").unwrap(),
-            Plan { tag: String::new(), git_ref: "abc".into(), version: "0.7.0".into(), rehearsal: true }
-        );
+        assert!(check(&dir, "refs/heads/main", "abc").unwrap().starts_with("Rehearsing v0.7.0"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -357,6 +383,7 @@ mod tests {
         std::fs::write(dir.join("b.txt"), "abc").unwrap();
         std::fs::write(dir.join("a.txt"), "").unwrap();
         std::fs::write(dir.join("SHA256SUMS"), "stale").unwrap();
+        std::fs::write(dir.join("SHA256SUMS.minisig"), "stale").unwrap();
         std::fs::create_dir(dir.join("sub")).unwrap();
         assert_eq!(
             checksums(&dir).unwrap(),
@@ -366,31 +393,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    fn root() -> &'static Path {
+        Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()
+    }
+
+    /// An invented release, finished and signed as scripts/release/sign-update.sh does.
+    fn write_release(dir: &Path, pair: &minisign::KeyPair, signed_version: &str) {
+        let sign = |bytes: &[u8], name: &str| {
+            let comment = format!("timestamp:1\tfile:{name}\tversion:{signed_version}");
+            minisign::sign(None, &pair.sk, bytes, Some(&comment), None).unwrap().to_string()
+        };
+        let name = archive_name("0.7.0");
+        std::fs::write(dir.join(DMG), "an image").unwrap();
+        std::fs::write(dir.join(&name), "an archive").unwrap();
+        let sig = STANDARD.encode(sign(b"an archive", &name));
+        let offer = serde_json::json!({"signature": sig, "url": format!("https://github.com/{REPO}/releases/download/v0.7.0/{name}")});
+        let manifest = serde_json::json!({"version": "0.7.0", "platforms": {"darwin-aarch64": offer, "darwin-x86_64": offer}});
+        std::fs::write(dir.join("latest.json"), manifest.to_string()).unwrap();
+        let sums = checksums(dir).unwrap();
+        std::fs::write(dir.join("SHA256SUMS"), &sums).unwrap();
+        std::fs::write(dir.join("SHA256SUMS.minisig"), sign(sums.as_bytes(), "SHA256SUMS")).unwrap();
+    }
+
     #[test]
-    fn a_release_needs_every_installer() {
-        let dir = scratch("installers");
-        for name in INSTALLERS.iter().skip(1) {
-            std::fs::write(dir.join(name), "x").unwrap();
-        }
-        let args = ["--dir", &dir.display().to_string(), "--version", "0.7.0"].map(str::to_string);
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        assert!(files_command(root, &args).unwrap_err().contains("Method-Storyteller-macOS.dmg is missing"));
-        std::fs::write(dir.join(INSTALLERS[0]), "x").unwrap();
-        files_command(root, &args).unwrap();
-        let sums = std::fs::read_to_string(dir.join("SHA256SUMS")).unwrap();
-        assert_eq!(sums.lines().count(), 4, "{sums}");
-        assert!(!dir.join("latest.json").exists(), "no updater archive, no manifest");
+    fn only_a_release_the_app_would_install_passes() {
+        let dir = scratch("release");
+        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let key = |pair: &minisign::KeyPair| STANDARD.encode(pair.pk.to_box().unwrap().to_string());
+        write_release(&dir, &pair, "0.7.0");
+        assert_eq!(check_files(&dir, "0.7.0", &key(&pair)).unwrap(), b"an archive");
+
+        let stranger = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        assert!(check_files(&dir, "0.7.0", &key(&stranger)).unwrap_err().contains("SHA256SUMS.minisig"));
+        assert!(check_files(&dir, "0.7.1", &key(&pair)).is_err());
+        std::fs::write(dir.join(DMG), "another image").unwrap();
+        assert!(check_files(&dir, "0.7.0", &key(&pair)).unwrap_err().contains("does not match"));
+        write_release(&dir, &pair, "0.6.0");
+        assert!(check_files(&dir, "0.7.0", &key(&pair)).unwrap_err().contains("0.6.0"));
+        write_release(&dir, &pair, "0.7.0");
+        std::fs::remove_file(dir.join("SHA256SUMS.minisig")).unwrap();
+        assert!(check_files(&dir, "0.7.0", &key(&pair)).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn the_manifest_offers_the_universal_archive_to_both_macs() {
-        let url = format!("https://github.com/{REPO}/releases/download/v0.7.0/Method-Storyteller_0.7.0_universal.app.tar.gz");
-        let good = format!(r#"{{"platforms": {{"darwin-aarch64": {{"url": "{url}"}}, "darwin-x86_64": {{"url": "{url}"}}}}}}"#);
-        assert_eq!(manifest_problem(&good, "0.7.0"), None);
-        assert!(manifest_problem(&good, "0.7.1").unwrap().contains("points at"));
-        let one = format!(r#"{{"platforms": {{"darwin-aarch64": {{"url": "{url}"}}}}}}"#);
-        assert!(manifest_problem(&one, "0.7.0").unwrap().contains("offers"));
-        assert!(manifest_problem("{", "0.7.0").unwrap().contains("does not parse"));
+    fn the_app_carries_a_public_key() {
+        assert!(method_update::verify::decode_public_key(&app_public_key(root()).unwrap()).is_ok());
+    }
+
+    /// scripts/release/values.json says what the packaging code makes.
+    #[test]
+    fn the_release_scripts_expect_what_is_packaged() {
+        use crate::package::{APPIMAGE, DEB, DOCUMENT_KINDS, SETUP_EXE};
+        let text = std::fs::read_to_string(root().join("scripts/release/values.json")).unwrap();
+        let values: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(values["repo"], REPO);
+        assert_eq!(values["app"], format!("{APP_NAME}.app"));
+        assert_eq!(values["executable"], APP_BIN);
+        assert_eq!(values["dmg"], DMG);
+        assert_eq!(values["archive"], archive_name("{version}"));
+        assert_eq!(values["other_files"], serde_json::json!([SETUP_EXE, DEB, APPIMAGE]));
+        let mut files = vec!["Contents/Info.plist".to_string(), "Contents/PkgInfo".into(), format!("Contents/MacOS/{APP_BIN}")];
+        files.push("Contents/Resources/AppIcon.icns".into());
+        files.extend(DOCUMENT_KINDS.map(|kind| format!("Contents/Resources/document-{kind}.icns")));
+        assert_eq!(values["files"], serde_json::json!(files));
+        let plist = std::fs::read_to_string(root().join("packaging/macos/Info.plist")).unwrap();
+        assert!(plist.contains(&format!("<string>{}</string>", values["bundle_id"].as_str().unwrap())));
     }
 }
