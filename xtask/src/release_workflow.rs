@@ -76,8 +76,8 @@ const SIGNING: [Signing; 2] = [
     },
 ];
 
-/// All that the check and verify jobs run.
-const CHECKS: [(&str, &[&str]); 2] = [
+/// All that the check, verify and draft jobs run.
+const COMMANDS: [(&str, &[&str]); 3] = [
     (
         "check",
         &[
@@ -95,17 +95,31 @@ const CHECKS: [(&str, &[&str]); 2] = [
             r#"cargo xtask release-verify --dir "$RUNNER_TEMP/dist""#,
         ],
     ),
-];
-
-/// Every line of the draft job that runs a program on the release.
-const DRAFT: [&str; 7] = [
-    r#"version="$(python3 -I scripts/release/expected.py version)""#,
-    r#"python3 -I scripts/release/expected.py release --tar "$RUNNER_TEMP/release-files/release.tar" --sha256 "$SHA256" --out "$dist""#,
-    r#"if draft="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then"#,
-    r#"gh release upload "$tag" "$dist"/* --repo "$GITHUB_REPOSITORY" --clobber"#,
-    r#"gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$notes""#,
-    r#"gh release create "$tag" "$dist"/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \"#,
-    r#""${prerelease[@]}" --title "Method Storyteller $version" --notes-file "$notes""#,
+    (
+        "draft",
+        &[
+            "set -euo pipefail",
+            r#"version="$(python3 -I scripts/release/expected.py version)""#,
+            r#"tag="v$version""#,
+            r#"dist="$RUNNER_TEMP/dist""#,
+            r#"python3 -I scripts/release/expected.py release --tar "$RUNNER_TEMP/release-files/release.tar" --sha256 "$SHA256" --out "$dist""#,
+            r#"notes="docs/releases/$version.md""#,
+            "prerelease=()",
+            r#"case "$version" in *-*) prerelease=(--prerelease) ;; esac"#,
+            r#"ls -l "$dist""#,
+            r#"if draft="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then"#,
+            r#"if [ "$draft" != true ]; then"#,
+            r#"echo "::error::$tag is already published; cut the next version instead.""#,
+            "exit 1",
+            "fi",
+            r#"gh release upload "$tag" "$dist"/* --repo "$GITHUB_REPOSITORY" --clobber"#,
+            r#"gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$notes""#,
+            "else",
+            r#"gh release create "$tag" "$dist"/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \"#,
+            r#""${prerelease[@]}" --title "Method Storyteller $version" --notes-file "$notes""#,
+            "fi",
+        ],
+    ),
 ];
 
 /// Variables a job that doesn't compile may set, besides its secrets and SHA-256s.
@@ -192,8 +206,8 @@ fn outputs(step: &str) -> Vec<String> {
 fn commands(job: &Job) -> Vec<&str> {
     let mut found = Vec::new();
     for step in &job.steps {
-        if let Some(at) = step.iter().position(|l| l.starts_with("        run: ")) {
-            let one = step[at]["        run: ".len()..].trim_start_matches('|');
+        if let Some(at) = step.iter().position(|l| l.starts_with("        run:")) {
+            let one = step[at]["        run:".len()..].trim().trim_start_matches('|');
             found.extend(Some(one).filter(|l| !l.is_empty()));
             found.extend(step[at + 1..].iter().map(|l| l.trim()));
         }
@@ -302,16 +316,10 @@ fn problems(workflow: &str) -> Vec<String> {
             {
                 bad("steps");
             }
-            if let Some((_, want)) = CHECKS.iter().find(|(name, _)| *name == job.name)
+            if let Some((_, want)) = COMMANDS.iter().find(|(name, _)| *name == job.name)
                 && commands(job) != *want
             {
-                bad("checks");
-            }
-            if job.name == "draft" {
-                let programs = ["python", "gh ", "bash", "cargo", "xtask", "--title", "curl", "eval", "target/"];
-                if !commands(job).iter().filter(|l| programs.iter().any(|p| l.contains(p))).eq(&DRAFT) {
-                    bad("draft");
-                }
+                bad("commands");
             }
             let downloads: Vec<_> = job.steps.iter().filter(|s| s[0] == DOWNLOAD).collect();
             if job.name == "check" {
@@ -355,13 +363,15 @@ fn a_careless_edit_is_refused() {
         ("workflow: permissions", "    permissions:\n      contents: read\n", "    permissions: write-all\n"),
         ("sign-mac: settings", "    environment: release\n", "    environment: release\n    container: x\n"),
         // Nothing skips the checks, and a release is only ever drafted.
-        ("verify: checks", "cargo xtask release-verify --dir \"$RUNNER_TEMP/dist\"\n", "true\n"),
-        ("check: checks", "check-crate-ages.py --release --tag", "check-crate-ages.py --tag"),
-        ("check: checks", "run: cargo xtask release-check", "run: true || cargo xtask release-check"),
+        ("verify: commands", "cargo xtask release-verify --dir \"$RUNNER_TEMP/dist\"\n", "true\n"),
+        ("check: commands", "check-crate-ages.py --release --tag", "check-crate-ages.py --tag"),
+        ("check: commands", "run: cargo xtask release-check", "run: true || cargo xtask release-check"),
         ("verify: steps", "      - name: Check the release\n", "      - name: Check the release\n        if: false\n"),
         ("draft: checks", "    needs: [check, sign-update, verify]\n", "    needs: [check, sign-update]\n"),
         ("draft: checks", "startsWith(github.ref, 'refs/tags/v')", "always()"),
-        ("draft: draft", "--draft --verify-tag", "--verify-tag"),
+        ("draft: commands", "--draft --verify-tag", "--verify-tag"),
+        ("draft: commands", "          ls -l \"$dist\"\n", "          sh \"$dist/x\"\n          ls -l \"$dist\"\n"),
+        ("draft: commands", "      - name: Draft the release\n", "      - name: x\n        run:\n          sh x\n      - name: Draft the release\n"),
         ("check: checkout", "ref: ${{ github.sha }}", "ref: main"),
     ] {
         assert!(good.contains(from), "not in release.yml: {from}");
