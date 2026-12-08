@@ -1,7 +1,9 @@
 //! The release workflow keeps its keys apart from everything that compiles: a job that holds a
 //! key runs only scripts/release, on files it takes by artifact ID into folders of their own,
-//! and the one job that can write to the repository holds no key. Read from the YAML as text,
-//! strictly: what these tests don't recognise in such a job, they refuse.
+//! and the one job that can write to the repository holds no key.
+//!
+//! Everything but the compile jobs' steps is pinned, line for line, in release.pinned.yml, so
+//! no edit passes unseen. The rules here hold whatever is pinned, and the compile jobs.
 //!
 //! A unit test, not one in `tests/`: an integration test makes `cargo test` rebuild the xtask
 //! binary, which Windows can't replace while `cargo xtask ci` is running it.
@@ -10,32 +12,11 @@
 
 use std::path::{Path, PathBuf};
 
+const PINNED: &str = include_str!("release.pinned.yml");
+
 const CHECKOUT: &str = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
 const DOWNLOAD: &str = "      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1";
 const UPLOAD: &str = "      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1";
-
-const APPLE: [&str; 6] =
-    ["DEVELOPER_ID_CERT_P12_BASE64", "CERT_PASSWORD", "KEYCHAIN_PASSWORD", "AC_API_KEY_ID", "AC_API_ISSUER_ID", "AC_API_KEY_P8_BASE64"];
-const UPDATE: [&str; 2] = ["TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"];
-
-/// The jobs that hold keys, with the secrets each may read and everything each may run.
-fn signing_jobs() -> [(&'static str, Vec<&'static str>, Vec<&'static str>); 2] {
-    [
-        (
-            "sign-mac",
-            APPLE.to_vec(),
-            vec![r#"bash scripts/release/sign-mac.sh --tar "$RUNNER_TEMP/compiled-mac/app.tar" --sha256 "$SHA256" --out "$RUNNER_TEMP/signed""#],
-        ),
-        (
-            "sign-update",
-            UPDATE.to_vec(),
-            vec![
-                r#"bash scripts/release/install-minisign.sh "$RUNNER_TEMP/minisign""#,
-                r#"bash scripts/release/sign-update.sh --minisign "$RUNNER_TEMP/minisign/minisign" --out "$RUNNER_TEMP/release" --tar "$RUNNER_TEMP/signed-mac/mac.tar" --sha256 "$MAC_SHA256" --tar "$RUNNER_TEMP/compiled-windows/windows.tar" --sha256 "$WINDOWS_SHA256" --tar "$RUNNER_TEMP/compiled-linux/linux.tar" --sha256 "$LINUX_SHA256""#,
-            ],
-        ),
-    ]
-}
 
 /// A job: its name, the lines before its steps, and its steps' lines. No comments.
 struct Job {
@@ -87,125 +68,88 @@ fn read(workflow: &str) -> (Vec<String>, Vec<Job>) {
     (top, jobs)
 }
 
-/// Everything wrong with a workflow.
+/// Everything wrong with a workflow: what isn't as pinned, and what breaks a rule.
 fn problems(workflow: &str) -> Vec<String> {
-    let (top, jobs) = read(workflow);
-    let mut found = Vec::new();
-    let mut wrong = |job: &str, what: &str| found.push(format!("{job}: {what}"));
-    let signing = signing_jobs();
+    let mut found = unpinned(workflow);
+    found.extend(broken_rules(workflow));
+    found
+}
 
-    if !top.join("\n").contains("\npermissions:\n  contents: read\n") {
-        wrong("workflow", "permissions are not contents: read");
+fn compiles(job: &Job) -> bool {
+    job.name.starts_with("compile-")
+}
+
+fn unpinned(workflow: &str) -> Vec<String> {
+    let ((top, jobs), (pinned_top, pinned_jobs)) = (read(workflow), read(PINNED));
+    let mut found = Vec::new();
+    if top != pinned_top {
+        found.push("the workflow's triggers, permissions or settings are not as pinned".into());
     }
-    if top.iter().any(|l| l.contains("secrets") || l.starts_with("env:") || l.starts_with("defaults:") || l.contains("inputs:")) {
-        wrong("workflow", "secrets, env, defaults or inputs for every job");
+    let names = |jobs: &[Job]| jobs.iter().map(|j| j.name.clone()).collect::<Vec<_>>();
+    if names(&jobs) != names(&pinned_jobs) {
+        found.push(format!("the jobs are {:?}", names(&jobs)));
     }
-    for (name, _, _) in &signing {
-        if jobs.iter().filter(|j| j.name == *name).count() != 1 {
-            wrong(name, "missing");
-        }
-    }
-    for job in &jobs {
-        let text = job.text();
-        let mut bad = |what: &str| wrong(&job.name, what);
-        for step in job.steps.iter().filter(|s| s[0].contains("actions/checkout@")) {
-            let want = [CHECKOUT, "        with:", "          ref: ${{ github.sha }}", "          persist-credentials: false"];
-            if !step.iter().take(4).eq(want) || step.iter().skip(4).any(|l| l != "          fetch-depth: 0") {
-                bad("checks out something else");
-            }
-        }
-        if text.contains(": write") && job.name != "draft" {
-            bad("can write");
-        }
-        match signing.iter().find(|(name, _, _)| *name == job.name) {
-            Some((_, secrets, runs)) => signing_problems(job, secrets, runs).iter().for_each(|p| bad(p)),
-            None if text.contains("secrets") || text.contains("environment:") => bad("reaches a secret"),
-            None => {}
-        }
-        if job.name == "draft" {
-            if text.contains("cargo") || text.contains("xtask") || text.contains("rustup") {
-                bad("compiles with the write token");
-            }
-            let (needs, only) = ("    needs: [check, sign-update, verify]", "    if: startsWith(github.ref, 'refs/tags/v')");
-            if !job.head.iter().any(|l| l == needs) || !job.head.iter().any(|l| l == only) {
-                bad("does not wait for the checks, or drafts without a tag");
-            }
-        }
-        // Only the two signing jobs' outputs reach the draft: it takes sign-update's files.
-        if job.name == "draft"
-            && text.contains("needs.")
-            && !text.lines().filter(|l| l.contains("needs.")).all(|l| l.contains("needs.sign-update.outputs."))
-        {
-            bad("takes a value from a job that compiles");
-        }
-        if job.head.iter().any(|l| l.contains("if:")) && job.name != "draft" {
-            bad("can be skipped");
+    for (job, pinned) in jobs.iter().zip(&pinned_jobs) {
+        if job.head != pinned.head || (!compiles(job) && job.steps != pinned.steps) {
+            found.push(format!("{}: not as pinned", job.name));
         }
     }
     found
 }
 
-/// Everything wrong with a job that holds a key.
-fn signing_problems(job: &Job, secrets: &[&str], runs: &[&str]) -> Vec<String> {
+fn broken_rules(workflow: &str) -> Vec<String> {
     let mut found = Vec::new();
-    for line in &job.head {
-        let key = line.trim().split(':').next().unwrap_or_default();
-        let known = ["name", "needs", "runs-on", "timeout-minutes", "outputs", "id", "sha256", "contents", "steps", "permissions"];
-        if !known.contains(&key) && line != "    environment: release" {
-            found.push(format!("has {line:?}"));
+    for job in &read(workflow).1 {
+        let text = job.text();
+        let mut bad = |what: &str| found.push(format!("{}: {what}", job.name));
+        let (key, write) = (text.contains("secrets") || text.contains("environment:"), text.contains(": write"));
+        if key && write {
+            bad("holds a key and can write");
         }
-    }
-    if !job.head.iter().any(|l| l == "    environment: release") {
-        found.push("is not in the release environment".into());
-    }
-    if job.head.iter().any(|l| l.contains("runs-on") && (l.contains("latest") || l.contains("self-hosted"))) {
-        found.push("runs on no fixed image".into());
-    }
-    if job.steps.first().is_none_or(|s| s[0] != CHECKOUT) || job.steps.iter().filter(|s| s[0] == CHECKOUT).count() != 1 {
-        found.push("does not check out first, once".into());
-    }
-    let (mut folders, mut ran) = (Vec::new(), Vec::new());
-    for step in &job.steps {
-        let value = |key: &str| step.iter().find_map(|l| l.trim_start().strip_prefix(key));
-        if step[0] == CHECKOUT || step[0] == UPLOAD {
-            continue;
+        if (key || write) && ["cargo", "rustup", "rustc", "xtask", "target/"].iter().any(|word| text.contains(word)) {
+            bad("compiles, or runs what was compiled, with a key or the write token");
         }
-        if step[0] == DOWNLOAD {
-            // By ID alone, into a new folder of its own under RUNNER_TEMP. merge-multiple: the
-            // files go there whatever the artifact is called.
-            let id = value("artifact-ids: ${{ needs.").and_then(|v| v.strip_suffix(".outputs.id }}"));
-            let folder = value("path: ${{ runner.temp }}/").unwrap_or_default();
-            let plain = !folder.is_empty() && folder.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
-            let taken = ["minisign", "signed", "release"].contains(&folder) || folders.contains(&folder);
-            if id.is_none() || !plain || taken || value("merge-multiple: ") != Some("true") || step.len() != 5 {
-                found.push(format!("downloads carelessly: {step:?}"));
+        if job.steps.first().is_none_or(|s| s[0] != CHECKOUT) {
+            bad("does not check out first");
+        }
+        let mut folders = Vec::new();
+        for step in &job.steps {
+            if step[0].contains("uses:") && ![CHECKOUT, DOWNLOAD, UPLOAD].contains(&step[0].as_str()) {
+                bad(&format!("uses something else: {}", step[0].trim()));
             }
-            folders.push(folder);
-            continue;
-        }
-        // A step of ours: one known script, nothing pasted into its text, its values in env.
-        let Some(at) = step.iter().position(|l| l == "        run: |") else {
-            found.push(format!("does something else: {}", step[0].trim()));
-            continue;
-        };
-        ran.extend(step[at + 1..].iter().map(|l| l.trim()));
-        for line in &step[..at] {
-            let t = line.trim();
-            let named = t.starts_with("- name: ") || t == "id: sign" || t == "env:";
-            let secret = secrets.iter().any(|s| t == format!("{s}: ${{{{ secrets.{s} }}}}"));
-            let sum = t.split_once(": ${{ needs.").is_some_and(|(k, v)| k.ends_with("SHA256") && v.ends_with(".outputs.sha256 }}"));
-            if !(named || secret || sum) {
-                found.push(format!("has {t:?}"));
+            if step[0] == CHECKOUT {
+                let want = [CHECKOUT, "        with:", "          ref: ${{ github.sha }}", "          persist-credentials: false"];
+                if !step.iter().take(4).eq(want) || step.iter().skip(4).any(|l| l != "          fetch-depth: 0") {
+                    bad("checks out something else");
+                }
+            } else if step[0] == DOWNLOAD {
+                // By ID alone, into a new folder of its own under RUNNER_TEMP. merge-multiple:
+                // the files go there whatever the artifact is called.
+                let value = |key: &str| step.iter().find_map(|l| l.trim_start().strip_prefix(key));
+                let id = value("artifact-ids: ${{ needs.").and_then(|v| v.strip_suffix(".outputs.id }}"));
+                let folder = value("path: ${{ runner.temp }}/").unwrap_or_default().to_string();
+                let plain = !folder.is_empty() && folder.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+                // Folders the jobs' own steps make.
+                let taken = ["minisign", "signed", "release", "dist"].contains(&folder.as_str()) || folders.contains(&folder);
+                if id.is_none() || !plain || taken || value("merge-multiple: ") != Some("true") || step.len() != 5 {
+                    bad(&format!("downloads carelessly: {step:?}"));
+                }
+                folders.push(folder);
             }
-        }
-    }
-    if ran != runs {
-        found.push(format!("runs {ran:?}"));
-    }
-    let text = job.text();
-    for s in secrets {
-        if text.matches(&format!("secrets.{s} ")).count() != 1 {
-            found.push(format!("reads {s} other than once"));
+            // A value is never pasted into a command's text: it goes through env.
+            if let Some(run) = step.iter().position(|l| l.trim_start().trim_start_matches("- ").starts_with("run:"))
+                && step[run..].iter().any(|l| l.contains("${{"))
+            {
+                bad("pastes a value into a command");
+            }
+            // A compile step is given nothing: no token, no secret, no other job's value.
+            if compiles(job) && step[0] != CHECKOUT && step.iter().any(|l| l.contains("${{")) {
+                bad("gives a compile step a value");
+            }
+            let skips = ["if:", "continue-on-error:"];
+            if step.iter().any(|l| skips.iter().any(|k| l.trim_start().trim_start_matches("- ").starts_with(k))) {
+                bad("has a step that can be skipped or fail unseen");
+            }
         }
     }
     found
@@ -214,27 +158,66 @@ fn signing_problems(job: &Job, secrets: &[&str], runs: &[&str]) -> Vec<String> {
 #[test]
 fn the_release_keeps_its_keys_apart() {
     let (_, jobs) = read(&release());
-    let names: Vec<_> = jobs.iter().map(|j| j.name.as_str()).collect();
-    assert_eq!(names, ["check", "compile-mac", "compile-windows", "compile-linux", "sign-mac", "sign-update", "verify", "draft"]);
-    assert!(jobs.iter().all(|j| !j.steps.is_empty()), "every job's steps were read");
+    assert!(jobs.len() > 7 && jobs.iter().all(|j| !j.steps.is_empty()), "every job's steps were read");
     assert_eq!(problems(&release()), Vec::<String>::new());
 }
 
-/// No other workflow can reach the keys.
+/// What is wrong with any other workflow: it can reach a key, or change the repository or its
+/// releases.
+fn other_problems(workflow: &str) -> Vec<String> {
+    let code: Vec<_> = workflow.lines().filter(|l| !l.trim_start().starts_with('#')).collect();
+    let words = ["secrets", "environment:", "pull_request_target", "workflow_run", "write-all", "uses: ./", "permissions: {", "permissions: write"];
+    let mut found: Vec<String> = code
+        .iter()
+        .filter(|l| words.iter().any(|w| l.contains(w)) || (l.contains("write") && l.contains(':') && l.trim() != "issues: write"))
+        .map(|l| l.trim().to_string())
+        .collect();
+    if !code.windows(2).any(|w| w == ["permissions:", "  contents: read"]) {
+        found.push("no permissions of its own".into());
+    }
+    found
+}
+
 #[test]
-fn only_the_release_names_a_secret() {
+fn no_other_workflow_reaches_a_key_or_writes() {
     for entry in std::fs::read_dir(workflows()).unwrap() {
         let path = entry.unwrap().path();
         if path.ends_with("release.yml") {
             continue;
         }
-        let text = std::fs::read_to_string(&path).unwrap();
-        let code: Vec<_> = text.lines().filter(|l| !l.trim_start().starts_with('#')).collect();
-        assert!(!code.iter().any(|l| l.contains("secrets.") || l.contains("secrets[") || l.contains("environment:")), "{}", path.display());
+        let good = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(other_problems(&good), Vec::<String>::new(), "{}", path.display());
+        for (from, to) in [
+            ("jobs:\n", "jobs:\n  x:\n    environment: release\n"),
+            ("jobs:\n", "jobs:\n  x:\n    env:\n      K: ${{ secrets.CERT_PASSWORD }}\n"),
+            ("jobs:\n", "jobs:\n  x:\n    secrets: inherit\n"),
+            ("\non:\n", "\non:\n  pull_request_target:\n"),
+            ("\non:\n", "\non:\n  workflow_run:\n"),
+            ("  contents: read\n", "  contents: write\n"),
+            ("permissions:\n  contents: read\n", ""),
+            ("permissions:\n  contents: read\n", "permissions: write-all\n"),
+        ] {
+            assert!(good.contains(from), "{}: {from}", path.display());
+            assert!(!other_problems(&good.replacen(from, to, 1)).is_empty(), "{}: {to}", path.display());
+        }
     }
 }
 
-/// Each change here is one the tests above must refuse.
+/// ci.yml compares every script the signing jobs run with method-libs' own.
+#[test]
+fn every_release_script_is_the_suites() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/release");
+    let mut files: Vec<_> = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    files.sort();
+    assert_eq!(files, ["expected.py", "install-minisign.sh", "latest.py", "sign-mac.sh", "sign-update.sh", "values.json"]);
+    let ci = std::fs::read_to_string(workflows().join("ci.yml")).unwrap();
+    let want = "          for script in scripts/check-crate-ages.py scripts/release/{expected.py,latest.py,sign-mac.sh,sign-update.sh,install-minisign.sh}; do
+            curl -fsSL --retry 5 \"https://raw.githubusercontent.com/$libs/$METHOD_LIBS/$script\" | cmp - \"$script\"
+          done\n";
+    assert!(ci.contains(want), "ci.yml compares them");
+}
+
+/// Each change here, wherever its line is in release.yml, is one the tests above must refuse.
 #[test]
 fn a_careless_change_is_refused() {
     let good = release();
@@ -242,6 +225,7 @@ fn a_careless_change_is_refused() {
     let first = |from: &str, to: &str| (from.to_string(), to.to_string());
     let after = |line: &str, add: &str| (line.to_string(), format!("{line}{add}"));
     let minisign = "          bash scripts/release/install-minisign.sh \"$RUNNER_TEMP/minisign\"\n";
+    let signed_upload = "          path: ${{ runner.temp }}/signed/mac.tar\n";
     let changes = [
         // Something compiled, or another command, beside a key.
         after(minisign, "          cargo xtask version\n"),
@@ -285,16 +269,97 @@ fn a_careless_change_is_refused() {
         first("    if: startsWith(github.ref, 'refs/tags/v')\n", ""),
         after("          tag=\"v$version\"\n", "          cargo xtask version\n"),
         first("  workflow_dispatch:\n", "  workflow_dispatch:\n    inputs:\n      tag:\n"),
+        // Files or their SHA-256 from another job than the one that made them.
+        first("${{ needs.sign-mac.outputs.id }}", "${{ needs.compile-linux.outputs.id }}"),
+        first("${{ needs.sign-mac.outputs.sha256 }}", "${{ needs.compile-linux.outputs.sha256 }}"),
+        first("${{ needs.compile-windows.outputs.id }}", "${{ needs.compile-linux.outputs.id }}"),
+        first("${{ needs.compile-windows.outputs.sha256 }}", "${{ needs.compile-linux.outputs.sha256 }}"),
+        first("${{ needs.compile-mac.outputs.id }}", "${{ needs.compile-linux.outputs.id }}"),
+        first("${{ needs.compile-mac.outputs.sha256 }}", "${{ needs.compile-linux.outputs.sha256 }}"),
+        first("${{ needs.sign-update.outputs.id }}", "${{ needs.compile-linux.outputs.id }}"),
+        first("${{ needs.sign-update.outputs.sha256 }}", "${{ needs.compile-linux.outputs.sha256 }}"),
+        // The outputs themselves, from another step.
+        first("      sha256: ${{ steps.sign.outputs.sha256 }}\n", "      sha256: ${{ needs.compile-linux.outputs.sha256 }}\n"),
+        first("      id: ${{ steps.upload.outputs.artifact-id }}\n", "      id: ${{ needs.compile-linux.outputs.id }}\n"),
+        first("      sha256: ${{ steps.pack.outputs.sha256 }}\n", "      sha256: ${{ github.sha }}\n"),
+        // An upload given a key, or taking more than the one file.
+        after(signed_upload, "        env:\n          K: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}\n"),
+        after(signed_upload, "        env:\n          K: ${{ secrets.CERT_PASSWORD }}\n"),
+        after(signed_upload, "        env:\n          NODE_OPTIONS: --require /tmp/x.js\n"),
+        first(signed_upload, "          path: ${{ runner.temp }}\n"),
+        first("          path: ${{ runner.temp }}/release/release.tar\n", "          path: ${{ runner.temp }}\n"),
+        after("          path: app.tar\n", "          overwrite: ${{ github.token }}\n"),
+        // The draft's and verify's downloads, into the checkout or a folder in use.
+        first("          path: ${{ runner.temp }}/release-files\n", "          path: .\n"),
+        first("          path: ${{ runner.temp }}/release-files\n", ""),
+        first("          path: ${{ runner.temp }}/release-files\n", "          path: ${{ runner.temp }}/dist\n"),
+        // A check that checks nothing.
+        first("          cargo xtask release-verify --dir \"$RUNNER_TEMP/dist\"\n", "          true\n"),
+        first("release-verify --dir \"$RUNNER_TEMP/dist\"\n", "release-verify --dir \"$RUNNER_TEMP/dist\" --rehearsal-key x\n"),
+        first("release-verify --dir \"$RUNNER_TEMP/dist\"\n", "release-verify --dir \"$RUNNER_TEMP/dist\" || true\n"),
+        first("        run: cargo xtask release-check --ref \"$REF\" --sha \"$GITHUB_SHA\"\n", "        run: true\n"),
+        first("          python3 -I scripts/check-crate-ages.py --release --tag \"v$version\"\n", "          true\n"),
+        first(" --sha256 \"$SHA256\" --out \"$dist\"\n", " --sha256 \"$(sha256sum x)\" --out \"$dist\"\n"),
+        after("        id: sign\n", "        continue-on-error: true\n"),
+        after("      - name: Check the release\n", "        if: false\n"),
+        after("      - name: Build the app\n", "        continue-on-error: true\n"),
+        after("    name: the finished release works\n", "    continue-on-error: true\n"),
+        after("    name: the finished release works\n", "    if: always()\n"),
+        first("    needs: [check, sign-update]\n", "    needs: [check]\n"),
+        first("    needs: [check, compile-mac]\n", "    needs: [compile-mac]\n"),
+        first("    needs: check\n", ""),
+        first("    if: startsWith(github.ref, 'refs/tags/v')\n", "    if: always()\n"),
+        // Another way to start it, or settings for every job.
+        after("on:\n", "  pull_request_target:\n"),
+        after("on:\n", "  pull_request:\n"),
+        after("on:\n", "  workflow_run:\n"),
+        after("on:\n", "  workflow_call:\n"),
+        first("      - \"v*\"\n", "      - \"*\"\n"),
+        first("jobs:\n", "env:\n  BASH_ENV: x\njobs:\n"),
+        first("jobs:\n", "defaults:\n  run:\n    shell: python {0}\njobs:\n"),
+        first("  contents: read\n", "  contents: read\n  id-token: write\n"),
+        // Another job, or a compile job that is given something.
+        after("jobs:\n", "  extra:\n    environment: release\n    steps:\n"),
+        first("  verify:\n", "  extra:\n    runs-on: x\n    steps:\n      - run: x\n  verify:\n"),
+        after("      - name: Build the app\n", "        env:\n          T: ${{ github.token }}\n"),
+        after("      - name: Build the installer\n", "        env:\n          T: ${{ toJSON(secrets) }}\n"),
+        first("      - name: Build the packages\n", "      - uses: x/y@main\n      - name: Build the packages\n"),
+        // Another shell or folder for a step that holds a key or the token.
+        after("        id: sign\n", "        shell: bash x {0}\n"),
+        after("        id: sign\n", "        working-directory: x\n"),
+        after("      - name: Draft the release\n", "        working-directory: x\n"),
+        after("          GH_TOKEN: ${{ github.token }}\n", "          GH_HOST: x\n"),
+        first("--draft --verify-tag", "--verify-tag"),
     ];
     for (from, to) in changes {
         assert!(good.contains(&from), "not in release.yml: {from}");
-        let bad = good.replacen(&from, &to, 1);
-        // A change that breaks reading the file at all is refused too.
-        let refused = std::panic::catch_unwind(|| problems(&bad)).map_or(true, |p| !p.is_empty());
-        // The first of some lines is another job's, so also try the last.
-        let at = good.rfind(&from).unwrap();
-        let last = format!("{}{to}{}", &good[..at], &good[at + from.len()..]);
-        let refused_last = std::panic::catch_unwind(|| problems(&last)).map_or(true, |p| !p.is_empty());
-        assert!(refused || refused_last, "not refused: {from:?} -> {to:?}");
+        for (at, _) in good.match_indices(&from) {
+            let bad = format!("{}{to}{}", &good[..at], &good[at + from.len()..]);
+            // A change that breaks reading the file at all is refused too.
+            let refused = std::panic::catch_unwind(|| problems(&bad)).map_or(true, |p| !p.is_empty());
+            let line = good[..at].lines().count() + 1;
+            assert!(refused, "not refused, at line {line}: {from:?} -> {to:?}");
+        }
+    }
+}
+
+/// The download rule holds even for what has been pinned.
+#[test]
+fn the_rules_hold_whatever_is_pinned() {
+    for (from, to) in [
+        ("${{ runner.temp }}/release-files\n", ".\n"),
+        ("${{ runner.temp }}/compiled-mac\n", "${{ runner.temp }}\n"),
+        ("          merge-multiple: true\n", ""),
+        ("artifact-ids: ${{ needs.sign-update.outputs.id }}\n", "name: release-files\n"),
+        ("          version=\"$(python3", "          cargo xtask x\n          version=\"$(python3"),
+        ("      - name: minisign\n", "      - run: target/debug/x\n      - name: minisign\n"),
+        ("      contents: write", "      K: ${{ secrets.K }}\n      contents: write"),
+        ("--sha256 \"$SHA256\"", "--sha256 ${{ needs.x.outputs.sha256 }}"),
+    ] {
+        let good = release();
+        // The last is in the draft or a signing job; the check job may compile.
+        let at = good.rfind(from).unwrap_or_else(|| panic!("not in release.yml: {from}"));
+        let bad = format!("{}{to}{}", &good[..at], &good[at + from.len()..]);
+        assert!(!broken_rules(&bad).is_empty(), "{from:?} -> {to:?}");
     }
 }

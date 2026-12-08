@@ -451,6 +451,8 @@ mod tests {
         assert_eq!(values["app"], format!("{APP_NAME}.app"));
         assert_eq!(values["executable"], APP_BIN);
         assert_eq!(values["dmg"], DMG);
+        assert_eq!(values["archs"], serde_json::json!(["arm64", "x86_64"]));
+        assert_eq!(values["public_key_file"], "crates/app/src/updates.rs");
         assert_eq!(values["archive"], archive_name("{version}"));
         assert_eq!(values["other_files"], serde_json::json!([SETUP_EXE, DEB, APPIMAGE]));
         let mut files = vec!["Contents/Info.plist".to_string(), "Contents/PkgInfo".into(), format!("Contents/MacOS/{APP_BIN}")];
