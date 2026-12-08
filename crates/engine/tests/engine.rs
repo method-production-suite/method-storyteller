@@ -1765,3 +1765,33 @@ fn a_save_never_drops_set_aside_text_unless_told_to() {
     run_with(&mut s, "edit.paste_screenplay", json!({ "index": 1, "text": source })).unwrap();
     assert!(run_with(&mut s, "file.save", json!({})).is_err(), "an ordinary Save asks too");
 }
+
+/// The text set aside before a paragraph stays in the script when the paragraph joins another.
+#[test]
+fn joining_paragraphs_keeps_the_text_set_aside_between_them() {
+    use storyteller_core::fountain;
+    let registry = Registry::new();
+    let source = "INT. A - DAY\n\n/* a */One.\n\n/* b */Two.\n\n===\n\n/* c */Three.\n";
+    let range = |from: (usize, usize), to: (usize, usize), text: &str| json!({ "from_index": from.0, "from_offset": from.1, "to_index": to.0, "to_offset": to.1, "text": text });
+    for (what, id, params) in [
+        ("Backspace", "element.merge_previous", json!({ "index": 2 })),
+        ("Backspace into a heading", "element.merge_previous", json!({ "index": 1 })),
+        ("Backspace after a page break", "element.merge_previous", json!({ "index": 4 })),
+        ("Backspace at a page break", "element.merge_previous", json!({ "index": 3 })),
+        ("a selection over the break", "edit.replace_range", range((1, 4), (2, 0), "")),
+        ("typing over one", "edit.replace_range", range((1, 2), (2, 1), "x")),
+        ("pasting over one", "edit.replace_range", range((1, 0), (2, 1), "New.\n\nNewer.")),
+        ("pasting at a paragraph's start", "edit.paste_screenplay", json!({ "index": 2, "start": 0, "text": "New.\n\nNewer." })),
+    ] {
+        let mut s = Session::new(fountain::parse(source).unwrap());
+        s.script.elements[3].boneyard.push("/* break */".into());
+        let before: Vec<String> = s.script.set_aside().cloned().collect();
+        assert_eq!(before, ["/* a */", "/* b */", "/* break */", "/* c */"]);
+        run(&registry, &mut s, id, params);
+        assert_eq!(s.script.set_aside().cloned().collect::<Vec<_>>(), before, "{what}");
+        let reopened = fountain::parse(&fountain::write(&s.script)).unwrap();
+        assert_eq!(reopened.set_aside().cloned().collect::<Vec<_>>(), before, "{what}: saved as Fountain");
+        run(&registry, &mut s, "edit.undo", json!({}));
+        assert_eq!(s.script.elements[2].boneyard, ["/* b */"], "{what}: undone");
+    }
+}

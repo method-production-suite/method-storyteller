@@ -100,3 +100,31 @@ fn set_aside_text_is_never_dropped_silently() {
     let output = Command::new(BIN).arg("run").arg(&script).arg("file.save_as").arg(format!("path={}", saved.display())).output().unwrap();
     assert!(!output.status.success() && String::from_utf8_lossy(&output.stderr).contains("drop_set_aside") && !saved.exists());
 }
+
+/// `run` takes the parameter its own refusal suggests.
+#[test]
+fn run_saves_without_set_aside_text_when_told_to() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("run-set-aside");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (script, package) = (dir.join("Pilot.fountain"), dir.join("Pilot.mstory"));
+    std::fs::write(&script, "INT. A - DAY\n\nOne.\n").unwrap();
+    assert!(Command::new(BIN).arg("convert").args([&script, &package]).status().unwrap().success());
+    let before = std::fs::read(&package).unwrap();
+    let paste = |more: &[&str]| {
+        let mut command = Command::new(BIN);
+        command.arg("run").arg(&package).args(["edit.paste_screenplay", "index=1", "start=4", "text=Two.\n\n/* Later. */Three."]);
+        command.args(more).output().unwrap()
+    };
+    for more in [&[][..], &["drop_set_aside=false"]] {
+        let refused = paste(more);
+        assert!(!refused.status.success() && String::from_utf8_lossy(&refused.stderr).contains("drop_set_aside=true"));
+        assert_eq!(std::fs::read(&package).unwrap(), before, "nothing is written");
+    }
+    let saved = paste(&["drop_set_aside=true"]);
+    assert!(saved.status.success(), "{}", String::from_utf8_lossy(&saved.stderr));
+    assert_ne!(std::fs::read(&package).unwrap(), before);
+    let text = Command::new(BIN).arg("paginate").arg(&package).arg("--text").output().unwrap();
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    assert!(text.contains("Three.") && !text.contains("Later."), "{text}");
+}

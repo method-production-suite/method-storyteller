@@ -411,16 +411,16 @@ and OSF stay ours. In order:
    to copy. It may have been the test; see whether it happens again.
 8. **A dot in a name on Linux** [missing] S. Saving as "Draft 2.1" takes `.1` for the file's ending
    and writes Fountain. Add the chosen format's ending.
-9. **Set-aside text when paragraphs join** [missing] S (MOrg, 2026-12-07). Joining a paragraph to the
-   one above deletes the text set aside before it (Undo restores it). Keep it.
-10. **Set-aside text in an omitted scene** [missing] S (MOrg, 2026-12-07). Omitting a scene and then
-    saving as Fountain garbles the text set aside in it.
-11. **New TV Script holds the keyboard** [missing] S (MOrg, 2026-12-07). With its question open, Tab
-    still changes the script behind it.
-12. **Typing after a question** [missing] S (MOrg, 2026-12-07). When a question closes, typing needs a
-    click first. Put the cursor back in the script.
-13. **`run` and set-aside text** [missing] S (MOrg, 2026-12-07). The command line's `run` suggests
-    `drop_set_aside=true`, which its own save cannot take.
+9. **Set-aside text when paragraphs join** [have] S (MOrg, 2026-12-07). Joining a paragraph to the
+   one above keeps the text set aside before it, now before the joined paragraph.
+10. **Set-aside text in an omitted scene** [have] S (MOrg, 2026-12-07). It comes back with the scene
+    after a save as Fountain, from files saved by earlier versions too.
+11. **New TV Script holds the keyboard** [have] S (MOrg, 2026-12-07). Keys go to its question, not to
+    the script behind it.
+12. **Typing after a question** [have] S (MOrg, 2026-12-07). When a question closes, the cursor is
+    back in the script.
+13. **`run` and set-aside text** [have] S (MOrg, 2026-12-07). The command line's `run` passes
+    `drop_set_aside=true` to its own save.
 
 ### Smaller items
 - **Breakdown tagging** [have] M (decision 31). Tag words or a scene as elements by category;
