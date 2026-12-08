@@ -309,7 +309,11 @@ pub(super) fn place_pasted(s: &mut Session, index: usize, start: usize, end: usi
     let mut at = index;
     if before.trim().is_empty() {
         // An empty line (or a paste at its start) takes the first pasted element in its place.
-        s.script.elements.remove(index);
+        // Text set aside before it stays, before that one.
+        let taken = s.script.elements.remove(index);
+        if let Some(first) = pasted.first_mut() {
+            first.boneyard.splice(0..0, taken.boneyard);
+        }
     } else {
         if let Some(element) = s.script.elements.get_mut(index) {
             element.set_text(before.trim_end().to_string());
@@ -593,7 +597,8 @@ pub fn merge_previous(session: &mut Session, index: usize) -> Result<bool, Comma
     let previous_index = index - 1;
     let Some(previous) = session.script.elements.get_mut(previous_index) else { return Ok(false) };
     if previous.kind == ElementKind::PageBreak {
-        session.script.elements.remove(previous_index);
+        let page_break = session.script.elements.remove(previous_index);
+        current.boneyard.splice(0..0, page_break.boneyard);
         if let Some(set) = mark {
             current.mark_deletion(0, set);
         }

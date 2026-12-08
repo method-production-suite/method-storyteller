@@ -111,8 +111,26 @@ fn take_omitted_blocks(script: &mut Script) {
         let Some(at) = element.boneyard.iter().position(|b| b.starts_with(OMITTED_BLOCK)) else { continue };
         let block = element.boneyard.remove(at);
         let kept = block.trim_start_matches(OMITTED_BLOCK).trim_end().trim_end_matches("*/").trim_matches('\n');
-        element.omitted = Some(format!("{}\n", kept.trim_end()));
+        element.omitted = Some(format!("{}\n", close_blocks(kept.trim_end())));
     }
+}
+
+/// An omitted scene's kept text with the blocks set aside in it closed again: inside the block
+/// that keeps the scene, their `*/` is written `* /`. A literal `/*` is written escaped, so each
+/// `/*` here opens a block.
+fn close_blocks(kept: &str) -> String {
+    let mut out = String::with_capacity(kept.len());
+    let mut rest = kept;
+    while let Some((before, opened)) = rest.split_once("/*") {
+        let Some((block, after)) = opened.split_once("* /") else { break };
+        out.push_str(before);
+        out.push_str("/*");
+        out.push_str(block);
+        out.push_str("*/");
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// last paragraph go to `boneyard_end`.
