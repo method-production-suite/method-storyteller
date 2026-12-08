@@ -25,7 +25,7 @@ permissions:
   contents: read
 jobs:
   cooldown:
-    # Crates published less than 14 days ago fail (scripts/check-crate-ages.py, SUITE-STANDARDS
+    # Crates published less than 48 hours ago fail (scripts/check-crate-ages.py, SUITE-STANDARDS
     # §6): a pull request checks the entries it adds or bumps; every push to main and the weekly
     # run check the whole lock.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -41,7 +41,7 @@ jobs:
         # match it at a commit on method-libs' main. The compare call is there because GitHub
         # also serves a fork's commits under the repository's name.
         env:
-          METHOD_LIBS: 538a0a727b150f7fa65d37807fec3e6516c59581
+          METHOD_LIBS: 14bb593475ba8e66a82a57ebeee1824795b01ed9
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

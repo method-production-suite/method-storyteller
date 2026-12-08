@@ -54,8 +54,8 @@ Pull requests get no build on GitHub (SUITE-STANDARDS.md §6): open each as a dr
 locally" with the commit's SHA, then `gh pr ready`. CI on a pull request runs only the crate-age
 check and cargo deny; `full.yml` builds on macOS, Windows and Linux weekly and by hand before a
 release. `cargo xtask ci` builds with `--locked`, so a stale Cargo.lock fails it.
-CI also runs `cargo deny check` (deny.toml) and the 14-day crate-age check
-(`scripts/check-crate-ages.py`): a new dependency must be at least 14 days old.
+CI also runs `cargo deny check` (deny.toml) and the 48-hour crate-age check
+(`scripts/check-crate-ages.py`): a new dependency must be at least 48 hours old.
 Real scripts never enter the repository: `cargo xtask corpus` measures against them from a
 manifest outside it (`STORYTELLER_CORPUS`) and prints numbers only.
 Commits are small and green. For UI work, look at the result: run the app with

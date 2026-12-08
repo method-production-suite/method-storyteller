@@ -4,7 +4,7 @@
 # every repository at once, together.
 version: 2
 updates:
-  # The Rust workspace. The cooldown matches the 14-day crate-age check, so a version bump never
+  # The Rust workspace. The cooldown matches the 48-hour crate-age check, so a version bump never
   # proposes a crate the check would refuse; majors wait longer.
   - package-ecosystem: cargo
     directory: /
@@ -14,7 +14,7 @@ updates:
     commit-message:
       prefix: "deps"
     cooldown:
-      default-days: 14
+      default-days: 2
       semver-major-days: 30
     groups:
       dependencies:

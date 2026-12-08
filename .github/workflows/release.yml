@@ -88,7 +88,7 @@ jobs:
         # either way the version's notes must be written. The ref it gives is that commit's hash,
         # which every other job checks out.
         run: cargo xtask release-check --event "$EVENT" --input-tag "$INPUT_TAG" --ref "$REF" --ref-name "$REF_NAME" --sha "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-      - name: Every locked crate is at least 14 days old, apart from security fixes
+      - name: Every locked crate is at least 48 hours old, apart from security fixes
         # SUITE-STANDARDS.md §6: main may list a young crate in scripts/crate-age-exceptions.txt
         # while it ages out, but no release ships one; a listed security fix (RUSTSEC) may, and
         # an owner-approved override for this release's tag only. The tag is v<version>, which
