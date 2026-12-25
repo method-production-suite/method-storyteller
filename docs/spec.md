@@ -267,8 +267,9 @@ Limits: inputs over 32 MiB or 200 000 elements are refused with a message, not a
   stores capitals, as for a scene heading; keeping the writer's own casing and showing capitals
   only on screen and page waits for the editor to draw a capitals type itself.
   Unsaved changes prompt on close (craft-quit on macOS). While a script has unsaved changes, a
-  copy goes into the app's Recovery folder every minute, as Fountain, under the script's name;
-  saving or Don't Save takes it away. A copy still there at the next launch is offered first,
+  copy goes into the app's Recovery folder every minute, as a `.mstory` package, under the script's name
+  (a Fountain script's boneyard, which a package has no place for, in a file beside it);
+  saving or Don't Save takes it away. A copy still there (or a Fountain one, from 0.9.0 or earlier) at the next launch is offered first,
   ahead of the first-launch sample: Open the Copy (an unsaved script, to save with Save As; the
   copy stays, and the script's copies go on under its name, until it is saved or thrown away),
   Throw It Away, or Later (the copy waits for the next launch). A script's copies never take the

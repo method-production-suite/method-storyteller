@@ -112,7 +112,8 @@ Production > Unlock A-Pages takes the newest of those locks away.
   `cast`; a `.pdf` name prints the table).
 
 While a script has unsaved changes, the app copies it every minute to the `Recovery` folder in
-its data folder, so a crash or a power cut costs at most a minute of work.
+its data folder, so a crash or a power cut costs at most a minute of work. The copy keeps tags, revisions and
+locked pages as well as the words.
 
 ## Get help
 
