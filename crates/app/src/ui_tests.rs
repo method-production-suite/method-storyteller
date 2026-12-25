@@ -1348,6 +1348,107 @@ fn return_on_cancel_makes_no_new_tv_script() {
 }
 
 #[test]
+fn new_tv_script_holds_the_keyboard() {
+    use egui::Key;
+    for across in [false, true] {
+        let (mut harness, _file) = harness(SCRIPT);
+        harness.state_mut().editor.pending_focus = Some((1, 4));
+        harness.run_steps(3);
+        if across {
+            pointer_free_span(&mut harness, (1, 0), (3, 2));
+        }
+        let before = harness.state().session.script.clone();
+        harness.state_mut().queued.push("file.new_tv".into());
+        // One frame for the command, one to draw the question.
+        harness.run_steps(2);
+        for key in [Key::Tab, Key::Backspace, Key::Delete, Key::Tab, Key::Tab, Key::Tab, Key::Tab, Key::Tab, Key::Tab] {
+            harness.key_press(key);
+            harness.input_mut().events.push(egui::Event::Text("x".into()));
+            harness.run_steps(1);
+            assert!(harness.state().session.script == before, "{key:?} left the script alone");
+        }
+        // Tab goes round the question, and Space answers it there.
+        press_button(&mut harness, "Cancel", Key::Space);
+        assert!(harness.state().new_tv.is_none() && harness.state().session.script == before);
+    }
+}
+
+#[test]
+fn typing_reaches_the_script_after_a_question() {
+    use egui::Key;
+    let set_aside = "INT. A - DAY\n\n/* Kept. */One.\n\nTwo.\n";
+    let asked = |question: &str, dir: &std::path::Path| {
+        let (mut harness, file) = harness(set_aside);
+        harness.state_mut().editor.pending_focus = Some((1, 4));
+        harness.run_steps(3);
+        let state = harness.state_mut();
+        state.session.dirty = true;
+        match question {
+            "unsaved" => state.queued.push("file.new".into()),
+            "new tv" => state.queued.push("file.new_tv".into()),
+            "title page" => state.queued.push("app.title_page".into()),
+            "set aside" => state.set_aside = Some(dir.join("Pilot.mstory")),
+            "replace" => state.replace = Some(dir.join("Pilot.mstory")),
+            _ => state.recovered = Some(dir.join("Pilot.fountain")),
+        }
+        harness.run_steps(4);
+        (harness, file)
+    };
+    let mut wrong = Vec::new();
+    for (question, button, key, element, text) in [
+        ("unsaved", "Cancel", None, 1, "One.z"),
+        ("unsaved", "Cancel", Some(Key::Space), 1, "One.z"),
+        ("unsaved", "Cancel", Some(Key::Enter), 1, "One.z"),
+        ("unsaved", "Don't Save", None, 0, "Z"),
+        ("unsaved", "Don't Save", Some(Key::Enter), 0, "Z"),
+        ("unsaved", "Save", None, 0, "Z"),
+        ("new tv", "Cancel", None, 1, "One.z"),
+        ("new tv", "Cancel", Some(Key::Enter), 1, "One.z"),
+        ("new tv", "Cancel", Some(Key::Escape), 1, "One.z"),
+        ("title page", "Cancel", None, 1, "One.z"),
+        ("title page", "OK", None, 1, "One.z"),
+        ("set aside", "Cancel", None, 1, "One.z"),
+        ("set aside", "Cancel", Some(Key::Escape), 1, "One.z"),
+        ("set aside", "Cancel", Some(Key::Enter), 1, "One.z"),
+        ("set aside", "Save Without It", None, 1, "One.z"),
+        ("replace", "Cancel", None, 1, "One.z"),
+        ("replace", "Cancel", Some(Key::Escape), 1, "One.z"),
+        ("recovery", "Later", None, 1, "One.z"),
+        ("recovery", "Throw It Away", Some(Key::Enter), 1, "One.z"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut harness, _file) = asked(question, dir.path());
+        match key {
+            None => harness.get_by_label(button).click(),
+            Some(key) => press_button(&mut harness, button, key),
+        }
+        harness.run_steps(4);
+        harness.input_mut().events.push(egui::Event::Text("z".into()));
+        harness.run_steps(2);
+        let elements = &harness.state().session.script.elements;
+        let found = elements.get(element).map(|e| e.text.clone()).unwrap_or_default();
+        if found != text {
+            wrong.push(format!("{question}, {button}, {key:?}: {found}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    // One question leading to another: the script waits for the last.
+    let dir = tempfile::tempdir().unwrap();
+    let (mut harness, _file) = asked("new tv", dir.path());
+    harness.get_by_label("Create").click();
+    harness.run_steps(4);
+    assert!(harness.state().prompt.is_some());
+    harness.input_mut().events.push(egui::Event::Text("z".into()));
+    harness.run_steps(2);
+    assert_eq!(harness.state().session.script.elements[1].text, "One.");
+    harness.get_by_label("Don't Save").click();
+    harness.run_steps(4);
+    harness.input_mut().events.push(egui::Event::Text("z".into()));
+    harness.run_steps(2);
+    assert_eq!(harness.state().session.script.elements[1].text, "Z", "in the first scene's heading");
+}
+
+#[test]
 fn a_crash_under_a_file_window_leaves_a_recovery_copy() {
     let dir = tempfile::tempdir().unwrap();
     for (n, saved) in [false, true].into_iter().enumerate() {

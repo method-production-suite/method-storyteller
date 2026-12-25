@@ -214,7 +214,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             let mut session = open(&input)?;
             let outcome = registry.run(id, &mut session, &params).map_err(|e| e.to_string())?;
             if session.dirty {
-                registry.run("file.save", &mut session, &Map::new()).map_err(|e| e.to_string())?;
+                // A save that would drop set-aside text says to pass this; it goes to that save.
+                let save: Map<String, Value> = params.into_iter().filter(|(key, _)| key == "drop_set_aside").collect();
+                registry.run("file.save", &mut session, &save).map_err(|e| e.to_string())?;
             }
             println!("{}", serde_json::to_string_pretty(&outcome).unwrap_or_default());
         }

@@ -31,6 +31,9 @@ impl StorytellerApp {
                 }
             });
         });
+        if done.is_some() {
+            self.refocus();
+        }
         match done {
             Some(true) => {
                 if let Some(draft) = self.title_dialog.take() {
@@ -785,7 +788,9 @@ impl StorytellerApp {
         let Some(mut shape) = self.new_tv else { return };
         let mut close = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let mut create = false;
-        egui::Window::new("New TV Script").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_TOP, [0.0, 120.0]).show(ctx, |ui| {
+        egui::Modal::new(egui::Id::unique("storyteller.new_tv")).frame(theme::modal_frame(&ctx.global_style())).show(ctx, |ui| {
+            ui.heading("New TV Script");
+            let mut focused = false;
             for (option, label, acts) in [
                 (TvShape::OneHour, "One-hour", "Teaser, Acts One to Five, Tag"),
                 (TvShape::HalfHour, "Half-hour", "Cold Open, Acts One to Three, Tag"),
@@ -793,11 +798,12 @@ impl StorytellerApp {
             ] {
                 let choice = ui.radio_value(&mut shape, option, format!("{label}: {acts}"));
                 self.automation.add(format!("dialog.new_tv.{}", option.id()), "radio", label, &choice);
+                focused |= choice.has_focus();
                 if choice.double_clicked() {
                     create = true;
                 }
             }
-            ui.add_space(8.0);
+            ui.add_space(theme::SPACE_2);
             ui.horizontal(|ui| {
                 let ok = ui.button("Create");
                 self.automation.add("dialog.new_tv.create", "button", "Create", &ok);
@@ -805,6 +811,10 @@ impl StorytellerApp {
                 create |= ok.clicked() || (!cancel.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 self.automation.add("dialog.new_tv.cancel", "button", "Cancel", &cancel);
                 close |= cancel.clicked();
+                // Create is the default: it has the focus unless something else here does.
+                if !focused && !ok.has_focus() && !cancel.has_focus() {
+                    ok.request_focus();
+                }
             });
         });
         self.new_tv = Some(shape);
@@ -814,7 +824,6 @@ impl StorytellerApp {
             self.guard_unsaved(ctx, Pending::NewTv(shape));
         } else if close {
             self.new_tv = None;
-            self.refocus();
         }
     }
 

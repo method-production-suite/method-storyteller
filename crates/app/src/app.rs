@@ -382,7 +382,8 @@ pub struct StorytellerApp {
     next_frame_input: Vec<Event>,
     /// The scene (its heading) being dragged in the navigator.
     dragging_scene: Option<usize>,
-    /// A caret to give the keyboard to on the next frame (after a click outside the editor).
+    /// A caret to give the keyboard to on the next frame (after a click outside the editor, or a
+    /// question).
     focus_next_frame: Option<(usize, usize)>,
     /// The session's edit count when this frame last saw it change, and the time it did: the
     /// screen keeps its pages while edits come within [`SETTLE`] of each other.
@@ -984,6 +985,11 @@ impl StorytellerApp {
         self.editor.pending_focus = Some((self.session.caret.element, self.session.caret.offset));
     }
 
+    /// Whether a question that holds the keyboard is on screen, or waiting for another to close.
+    fn asking(&self) -> bool {
+        self.prompt.is_some() || self.replace.is_some() || self.set_aside.is_some() || self.recovered.is_some() || self.new_tv.is_some()
+    }
+
     fn quit_agreed(&self) -> bool {
         self.discard_confirmed.is_some_and(|when| when.elapsed() < QUIT_WITHIN)
     }
@@ -1392,6 +1398,7 @@ impl StorytellerApp {
             })
             .inner;
         self.apply(ui.ctx(), actions);
+        let asking = self.asking();
         self.title_page_dialog(&ctx);
         self.go_to_dialog(&ctx);
         self.bookmark_dialog(&ctx);
@@ -1416,6 +1423,14 @@ impl StorytellerApp {
         self.unsaved_prompt(&ctx);
         self.replace_prompt(&ctx);
         self.recovery_prompt(&ctx);
+        if asking && !self.asking() {
+            // The last question is answered: the cursor goes back in the script (where a script
+            // just opened wants it), once egui lets it.
+            self.session.clamp_caret();
+            let caret = (self.session.caret.element, self.session.caret.offset);
+            self.focus_next_frame = Some(self.editor.pending_focus.take().unwrap_or(caret));
+            ctx.request_repaint();
+        }
         for id in std::mem::take(&mut self.queued) {
             // The menu bar still answers while a file window is up; the script must not change.
             if self.file_window.is_none() {
@@ -1464,8 +1479,11 @@ impl eframe::App for StorytellerApp {
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if let Some(focus) = self.focus_next_frame.take() {
-            self.editor.pending_focus = Some(focus);
+        if self.focus_next_frame.is_some() && !self.asking() {
+            // For a frame after a question closes, egui still keeps the focus from the script.
+            if ctx.memory(|m| m.top_modal_layer().is_none()) {
+                self.editor.pending_focus = self.focus_next_frame.take();
+            }
             ctx.request_repaint();
         }
         // Edit > Cut and Copy, chosen last frame: the field has its focus back now.

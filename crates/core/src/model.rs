@@ -1054,7 +1054,7 @@ impl Element {
     }
 
     /// Takes `other`'s anchors (the paragraph a Backspace joined on), placed `at` printed
-    /// characters into this one.
+    /// characters into this one. Text set aside before it goes before this one.
     pub fn absorb_anchors(&mut self, other: &mut Element, at: u32) {
         for span in other.revised.drain(..) {
             mark_revised(&mut self.revised, at.saturating_add(span.from), span.to.saturating_sub(span.from), span.set);
@@ -1071,6 +1071,7 @@ impl Element {
                 self.tags.push(tag);
             }
         }
+        self.boneyard.append(&mut other.boneyard);
     }
 
     /// A cursor over the revised spans, for walking the text from start to end.

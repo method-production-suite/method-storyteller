@@ -10,7 +10,8 @@ pub(super) fn span_keys(ui: &mut Ui, session: &Session, editor: &mut EditorState
     // The find bar or a dialog has the keyboard: what is typed there is its own.
     let count = session.script.elements.len();
     let elsewhere = ui.memory(|m| m.focused()).is_some_and(|id| !(0..count).any(|n| id == Id::unique(("storyteller.element", n))));
-    if elsewhere {
+    // So does a question on screen, whatever in it has the focus.
+    if elsewhere || !ui.memory(|m| m.allows_interaction(ui.layer_id())) {
         return;
     }
     let (from, to) = span.ordered();

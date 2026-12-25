@@ -79,3 +79,28 @@ fn a_file_s_own_omitted_heading_is_omitted_with_nothing_to_bring_back() {
     assert!(script.elements[0].is_omitted());
     assert!(script.unomit_scene(0).unwrap_err().contains("kept nothing"));
 }
+
+/// Text set aside in a scene comes back with it, through every format and more than one save.
+#[test]
+fn an_omitted_scene_keeps_the_text_set_aside_in_it() {
+    let source = "INT. HUT - DAY #4#\n\n/* One way. */Rain.\n\n/* INT. LOFT - DAY\n\nAnother. */\n\nNORA\nIt held. 6 * / 2.\n\nEXT. RIDGE - DAWN #5#\n\nWind.\n";
+    let original = fountain::parse(source).unwrap();
+    let blocks = |script: &Script| script.elements.iter().map(|e| e.boneyard.clone()).collect::<Vec<_>>();
+    let mut script = original.clone();
+    script.omit_scene(0).unwrap();
+    let twice = |s: &Script| fountain::parse(&fountain::write(&fountain::parse(&fountain::write(s)).unwrap())).unwrap();
+    let in_fdx = fdx::parse(&fdx::write(&script)).unwrap();
+    for (name, mut back) in [
+        ("fountain", fountain::parse(&fountain::write(&script)).unwrap()),
+        ("fountain twice", twice(&script)),
+        ("fdx", in_fdx.clone()),
+        ("osf", osf::parse(&osf::write(&script)).unwrap()),
+        ("fdx, then fountain", twice(&in_fdx)),
+    ] {
+        assert_eq!(back.elements.len(), 3, "{name}: the OMITTED line and the scene after it");
+        assert_eq!(back.set_aside().count(), 0, "{name}");
+        back.unomit_scene(0).unwrap();
+        assert_eq!(texts(&back), texts(&original), "{name}");
+        assert_eq!(blocks(&back), blocks(&original), "{name}");
+    }
+}
